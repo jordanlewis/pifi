@@ -190,6 +190,18 @@
                 "tick_sleep": 0.04,
             },
 
+            "beanstalk": {
+
+                // Optional, float, default: 1.0. Multiplier for how fast the beanstalk climbs.
+                "climb_speed": 1.0,
+
+                // Optional, float, default: 15.0. Seconds spent ascending through each realm.
+                "realm_duration": 15.0,
+
+                // Optional, float, default: 0.033. How long to sleep between ticks, in seconds.
+                "tick_sleep": 0.033,
+            },
+
             "blueprint": {},
 
             "boids": {

@@ -12,6 +12,7 @@ from pifi.screensaver.starfield import Starfield
 from pifi.screensaver.matrixrain import MatrixRain
 from pifi.screensaver.meltingclock import MeltingClock
 from pifi.screensaver.aurora import Aurora
+from pifi.screensaver.beanstalk import Beanstalk
 from pifi.screensaver.shadebobs import Shadebobs
 from pifi.screensaver.flowfield import FlowField
 from pifi.screensaver.lavalamp import LavaLamp
@@ -74,6 +75,7 @@ class ScreensaverManager:
         MatrixRain,
         MeltingClock,
         Aurora,
+        Beanstalk,
         Shadebobs,
         FlowField,
         LavaLamp,
