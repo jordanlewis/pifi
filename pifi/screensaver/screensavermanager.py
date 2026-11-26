@@ -9,6 +9,7 @@ from pifi.screensaver.spirograph import Spirograph
 from pifi.screensaver.lorenz import Lorenz
 from pifi.screensaver.metaballs import Metaballs
 from pifi.screensaver.starfield import Starfield
+from pifi.screensaver.stargazer import Stargazer
 from pifi.screensaver.matrixrain import MatrixRain
 from pifi.screensaver.meltingclock import MeltingClock
 from pifi.screensaver.aurora import Aurora
@@ -108,6 +109,7 @@ class ScreensaverManager:
         Escher,
         SelfHealingSquares,
         NightTrain,
+        Stargazer,
         NycSubway,
         Wfmu,
         SonosKaraoke,

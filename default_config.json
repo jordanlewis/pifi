@@ -707,6 +707,17 @@
                 "tick_sleep": 0.03,
             },
 
+            "stargazer": {
+
+                // Optional, float, default: 9.0. Seconds spent zooming through each of the eight
+                // levels (galaxy, solar system, planet, city, park, picnic, face, eye).
+                // The whole loop takes eight times this long.
+                "level_duration": 9.0,
+
+                // Optional, float, default: 0.03. How long to sleep between ticks, in seconds.
+                "tick_sleep": 0.03,
+            },
+
             "stringart": {
     
                 // Optional, integer, default: 64. Number of points on the circle.
