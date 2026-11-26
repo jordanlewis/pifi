@@ -282,6 +282,18 @@
                 "fade": false,
             },
 
+            "deep_dive": {
+
+                // Optional, float, default: 1.0. Multiplier for how fast the bathysphere descends.
+                "dive_speed": 1.0,
+
+                // Optional, float, default: 15.0. Seconds spent descending through each ocean zone.
+                "zone_duration": 15.0,
+
+                // Optional, float, default: 0.033. How long to sleep between ticks, in seconds.
+                "tick_sleep": 0.033,
+            },
+
             "domainwarp": {},
 
             "double_pendulum": {

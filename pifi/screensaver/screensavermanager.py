@@ -31,6 +31,7 @@ from pifi.screensaver.nighttrain import NightTrain
 from pifi.screensaver.turkeycrossing import TurkeyCrossing
 from pifi.screensaver.airship import Airship
 from pifi.screensaver.bonsai import Bonsai
+from pifi.screensaver.deepdive import DeepDive
 from pifi.screensaver.domainwarp import DomainWarp
 from pifi.screensaver.kaleidoscope import Kaleidoscope
 from pifi.screensaver.moire import Moire
@@ -118,6 +119,7 @@ class ScreensaverManager:
         TurkeyCrossing,
         Airship,
         Bonsai,
+        DeepDive,
         NycSubway,
         Wfmu,
         SonosKaraoke,
