@@ -791,6 +791,15 @@
 
             "test_print": {},
 
+            "tiny_city": {
+
+                // Optional, float, default: 18.0. Seconds spent in each era of the city's growth.
+                "era_duration": 18.0,
+
+                // Optional, float, default: 0.033. How long to sleep between ticks, in seconds.
+                "tick_sleep": 0.033,
+            },
+
             "turkey_crossing": {
 
                 // Optional, float, default: 140.0. Seconds for a full dusk-moonlight-dawn-dusk cycle.
