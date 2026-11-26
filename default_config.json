@@ -689,6 +689,8 @@
                 "tick_sleep": 0.02,
             },
 
+            "star_foundry": {},
+
             "starfield": {
     
                 // Optional, integer, default: 80. Number of stars.

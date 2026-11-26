@@ -21,6 +21,7 @@ import os
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import pyjson5
@@ -32,6 +33,7 @@ from pifi.directoryutils import DirectoryUtils
 from pifi.led.blackholeframeplayer import BlackHoleFramePlayer
 from pifi.screensaver.screensaver import Screensaver
 from pifi.screensaver.screensavermanager import ScreensaverManager
+from pifi.screensaver.starfoundry import BEAT, ORDERS, SHIFT_STARTS, StarFoundry
 from pifi.screensaver.videoscreensaver import VideoScreensaver
 
 
@@ -238,6 +240,26 @@ class TestScreensaverRendering(unittest.TestCase):
 
 class TestSpecificScreensavers(unittest.TestCase):
     """Behavior specific to individual screensaver implementations."""
+
+    def test_foundry_delivers_every_star_across_shift_changes(self):
+        # A 100-frame smoke test never reaches the second, differently sized chart.
+        for key, size in (('leds.display_width', 64), ('leds.display_height', 32)):
+            self.addCleanup(Config.set, key, Config.get_or_throw(key))
+            Config.set(key, size)
+        foundry = StarFoundry(BlackHoleFramePlayer())
+        foundry.setup()
+        self.addCleanup(foundry.teardown)
+        for chart, start in zip(ORDERS, SHIFT_STARTS):
+            with self.subTest(chart=chart.name):
+                for i, (x, y) in enumerate(chart.stars):
+                    # The final tick of each press cycle flares at the target.
+                    tick = (start + (i + 1) * BEAT - 1 - foundry.opening_tick) % SHIFT_STARTS[-1]
+                    with patch.object(foundry, 'get_last_tick', return_value=tick):
+                        frame, alive = foundry.render_tick()
+                    self.assertTrue(alive)
+                    if frame is None:
+                        self.fail(f'{chart.name} produced no frame on star arrival')
+                    np.testing.assert_array_equal(frame[y, x], (255, 240, 190))
 
     def test_video_screensaver_uses_config(self):
         """Verify VideoScreensaver gets video_list from Config, not constructor."""
