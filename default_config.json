@@ -172,6 +172,18 @@
                 "pulse_lyrics": true,
             },
 
+            "airship": {
+
+                // Optional, float, default: 1.0. Multiplier for how fast the airship cruises.
+                "cruise_speed": 1.0,
+
+                // Optional, float, default: 15.0. Seconds spent sailing through each sky realm.
+                "realm_duration": 15.0,
+
+                // Optional, float, default: 0.033. How long to sleep between ticks, in seconds.
+                "tick_sleep": 0.033,
+            },
+
             "aurora": {
     
                 // Optional, integer, default: 4. Number of aurora curtains.
