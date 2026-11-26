@@ -746,6 +746,22 @@
 
             "test_print": {},
 
+            "turkey_crossing": {
+
+                // Optional, float, default: 140.0. Seconds for a full dusk-moonlight-dawn-dusk cycle.
+                // Set to 0 to stay locked at late-November dusk.
+                "cycle_duration": 140.0,
+
+                // Optional, boolean, default: true. Whether approaching car headlights pause for crossing turkeys.
+                "traffic_enabled": true,
+
+                // Optional, float, default: 1.0. Multiplier for how often turkey rafters cross.
+                "flock_frequency": 1.0,
+
+                // Optional, float, default: 0.033. How long to sleep between ticks, in seconds.
+                "tick_sleep": 0.033,
+            },
+
             "unknownpleasures": {
     
                 // Optional, integer, default: 0. Number of wave lines (0 = auto based on height).
