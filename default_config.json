@@ -243,6 +243,15 @@
                 "cohesion_weight": 1.0,
             },
 
+            "bonsai": {
+
+                // Optional, float, default: 15.0. Seconds spent in each season.
+                "season_duration": 15.0,
+
+                // Optional, float, default: 0.033. How long to sleep between ticks, in seconds.
+                "tick_sleep": 0.033,
+            },
+
             "colorfield": {},
 
             "cosmic_dream": {
