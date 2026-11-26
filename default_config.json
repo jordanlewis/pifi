@@ -556,6 +556,18 @@
                 "tick_sleep": 0.04,
             },
 
+            "micro_rogue": {
+
+                // Optional, float, default: 18.0. Seconds spent exploring each dungeon biome.
+                "biome_duration": 18.0,
+
+                // Optional, float, default: 0.033. How long to sleep between ticks, in seconds.
+                "tick_sleep": 0.033,
+
+                // Optional, float, default: 1.0. Multiplier for how fast the adventurer walks.
+                "walk_speed": 1.0,
+            },
+
             "misprint": {},
 
             "moire": {},
