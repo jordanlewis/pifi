@@ -24,6 +24,7 @@ from pifi.screensaver.halftone import Halftone
 from pifi.screensaver.misprint import Misprint
 from pifi.screensaver.opart import OpArt
 from pifi.screensaver.noisegradient import NoiseGradient
+from pifi.screensaver.nighttrain import NightTrain
 from pifi.screensaver.domainwarp import DomainWarp
 from pifi.screensaver.kaleidoscope import Kaleidoscope
 from pifi.screensaver.moire import Moire
@@ -104,6 +105,7 @@ class ScreensaverManager:
         Vortices,
         Escher,
         SelfHealingSquares,
+        NightTrain,
         NycSubway,
         Wfmu,
         SonosKaraoke,
