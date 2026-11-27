@@ -47,8 +47,8 @@ DEFAULT_TICK_SLEEP = 0.033
 TRANSITION_DURATION = 3.2
 FETCH_TIMEOUT_SEC = 6.0
 LIVE_DATA_STALE_SEC = 180.0
-STALL_HOLD_SEC = 75.0
-EVENT_SPOTLIGHT_COOLDOWN_SEC = 48.0
+EVENT_SPOTLIGHT_COOLDOWN_SEC = 42.0
+ARRIVAL_RIPPLE_DURATION = 1.6
 
 # Home anchor: Prospect Pl & Washington Ave, Prospect Heights, Brooklyn
 HOME_POS: tuple[float, float] = (147.0, 190.0)
@@ -825,6 +825,70 @@ MAJOR_STATIONS: tuple[tuple[float, float, str], ...] = (
     (178.0, 94.0, 'JACKSON HTS'),
 )
 
+# Concise Vignelli-friendly station names for live arrival callouts (parent_stop_id -> label)
+STOP_NAMES: dict[str, str] = {
+    # Prospect Heights, Crown Heights & Downtown Brooklyn
+    '235': 'BARCLAYS', 'D24': 'BARCLAYS', 'R31': 'BARCLAYS',
+    '236': 'BERGEN', 'F20': 'BERGEN',
+    '237': 'GRND ARMY',
+    '238': 'E PKWY',
+    '239': 'FRANKLIN', 'A45': 'FRANKLIN', 'S01': 'FRANKLIN',
+    'S03': 'PARK PL',
+    'S04': 'BOTANIC',
+    'D25': '7 AV', 'F24': '7 AV',
+    'D26': 'PRSPCT PK',
+    'A44': 'CLINT WSH', 'G35': 'CLINT WSH',
+    'A43': 'LAFAYETTE',
+    'A42': 'HOYT SCH',
+    'G36': 'FULTON', 'G34': 'CLASSON', 'G33': 'BED NOST',
+    'R30': 'DEKALB',
+    'A41': 'JAY ST', 'R29': 'JAY ST',
+    '232': 'BORO HALL', '423': 'BORO HALL', 'R28': 'COURT ST',
+    '234': 'NEVINS', '233': 'HOYT ST',
+    '241': 'PRESIDENT', '242': 'STERLING', '244': 'CHURCH AV', '247': 'FLATBUSH',
+    '248': 'NOSTRAND', 'A46': 'NOSTRAND',
+    '249': 'KINGSTON', '250': 'UTICA AV', 'A48': 'UTICA AV', '257': 'NEW LOTS',
+    'D28': 'CHURCH AV', 'D31': 'NEWKIRK', 'D35': 'KINGS HWY', 'D39': 'BRIGHTON', 'D43': 'CONEY ISL',
+    'F21': 'CARROLL', 'F22': 'SMITH 9', 'F23': '4 AV 9 ST', 'F27': 'CHURCH AV',
+    'R33': '9 ST', 'R36': '36 ST', 'R41': '59 ST', 'R45': 'BAY RIDGE',
+    # Williamsburg, Bushwick & Queens
+    'L08': 'BEDFORD', 'L10': 'LORIMER', 'G29': 'METRO AV', 'L11': 'GRAHAM',
+    'L17': 'MYRTLE', 'M08': 'MYRTLE', 'L22': 'BWAY JCT', 'A51': 'BWAY JCT', 'J27': 'BWAY JCT',
+    'M16': 'MARCY AV', 'M11': 'MYRTLE AV', 'G26': 'GREENPT',
+    '719': 'COURT SQ', 'G22': 'COURT SQ', 'F09': 'COURT SQ',
+    '718': 'QNSBORO', 'R09': 'QNSBORO', 'G21': 'QNS PLAZA',
+    '712': 'WOODSIDE', '710': '74 ST', 'G14': 'JCKSN HTS', '707': 'JUNCTION',
+    '702': 'WILLETS', '701': 'FLUSHING', 'G08': 'FORST HLS', 'F06': 'KEW GDNS',
+    'G05': 'JAMAICA', 'R01': 'ASTORIA',
+    # Manhattan & Bronx
+    '127': 'TIMES SQ', 'R16': 'TIMES SQ', '725': 'TIMES SQ', '902': 'TIMES SQ', 'A27': '42 ST',
+    '631': 'GRND CTRL', '723': 'GRND CTRL', '901': 'GRND CTRL',
+    'D16': 'BRYANT PK', '724': 'BRYANT PK', '726': 'HUDSON YD',
+    '128': 'PENN STA', 'A28': 'PENN STA', 'R17': 'HERALD SQ', 'D17': 'HERALD SQ',
+    '635': 'UNION SQ', 'R20': 'UNION SQ', 'L03': 'UNION SQ',
+    '132': '14 ST', 'A31': '14 ST', 'D19': '14 ST', 'L01': '14 ST 8', 'L06': '1 AV',
+    'A32': 'W 4 ST', 'D20': 'W 4 ST', 'D21': 'BWAY LAF',
+    'A34': 'CANAL ST', 'R23': 'CANAL ST', 'Q01': 'CANAL ST', 'M18': 'DELANCEY', 'F15': 'DELANCEY',
+    '137': 'CHAMBERS', 'A36': 'CHAMBERS', 'M21': 'CHAMBERS', '640': 'BK BRIDGE',
+    'A38': 'FULTON', '229': 'FULTON', '418': 'FULTON', 'M22': 'FULTON',
+    'E01': 'WTC', '142': 'SO FERRY', '420': 'BOWL GRN', 'R27': 'WHITEHALL', 'M23': 'BROAD ST',
+    'A24': '59 ST', '125': '59 ST', 'R14': '57 ST', 'R11': 'LEX 59', '629': '59 ST', 'B08': 'LEX 63',
+    '123': '72 ST', 'Q03': '72 ST', '626': '86 ST', 'Q04': '86 ST', '120': '96 ST', 'Q05': '96 ST',
+    '116': '116 ST', 'A15': '125 ST', '225': '125 ST', '621': '125 ST',
+    'A12': '145 ST', 'D13': '145 ST', '415': '149 ST', '414': 'YANKEE ST',
+}
+
+# Neighborhood & iconic stations prioritized for serene arrival spotlights
+SPOTLIGHT_STOPS: frozenset[str] = frozenset({
+    # Home / Prospect Heights & immediate surroundings
+    '238', '239', '237', '236', '235', 'D24', 'R31',
+    'S01', 'S03', 'S04', 'A45', 'A44', 'G35', 'D25', 'D26',
+    'A42', 'R30', 'A41', '232', '423', '250', 'A46',
+    # Iconic NYC hubs
+    '127', 'R16', '725', '631', '723', '635', 'R20', 'L03',
+    'A32', 'D20', 'L08', '719', '718', 'R09', 'A38', '128', 'R17', 'M16',
+})
+
 
 @dataclass(frozen=True)
 class TrackSegment:
@@ -889,8 +953,9 @@ class LiveTrainSample:
     speed: float       # world units / sec (signed along polyline)
     direction: int     # +1 or -1
     dwelling: bool
-    held_hint: bool
     stop_id: str
+    next_stop_id: str = ''
+    eta_sec: float = 999.0
 
 
 @dataclass
@@ -910,12 +975,21 @@ class TrainState:
     dwelling: bool = False
     dwell_remaining: float = 0.0
     next_stop_idx: int = 0
-    stalled: bool = False
-    stall_remaining: float = 0.0
+    current_stop_id: str = ''
+    next_stop_id: str = ''
+    eta_sec: float = 999.0
     overtake_flash: float = 0.0
-    last_moved_ts: float = 0.0
-    last_moved_dist: float = 0.0
     is_live: bool = False
+
+
+@dataclass
+class ArrivalRipple:
+    """Subtle, one-shot expanding diamond shimmer when a spotlighted train arrives."""
+
+    wx: float
+    wy: float
+    color: tuple[int, int, int]
+    start_t: float
 
 
 @dataclass(frozen=True)
@@ -927,8 +1001,10 @@ class CameraVista:
     cx: float
     cy: float
     zoom: float           # world units / pixel at reference 64x32 display
-    is_alert: bool = False
-    alert_color: tuple[int, int, int] = (235, 165, 55)
+    accent_route: str = ''
+    accent_route2: str = ''
+    target_train_id: str = ''
+    target_stop_id: str = ''
 
 
 # Curated NYC Vignelli vistas (always anchored on HOME Prospect Heights!)
@@ -1169,17 +1245,9 @@ def parse_gtfs_feed_message(
 
         # 1) Check if vehicle report explicitly says STOPPED_AT a mapped stop
         if veh_info is not None:
-            v_stop, v_status, v_ts = veh_info
+            v_stop, v_status, _v_ts = veh_info
             if v_status == 1 and v_stop in track.stop_dist:
                 stop_d = track.stop_dist[v_stop]
-                # Check if departure time at this stop is significantly overdue
-                held_hint = False
-                for _, sid, _a, dep_t in mapped:
-                    if sid == v_stop and dep_t > 0.0 and (now_ts - dep_t) >= STALL_HOLD_SEC:
-                        held_hint = True
-                        break
-                if not held_hint and v_ts > 0 and (now_ts - float(v_ts)) >= STALL_HOLD_SEC + 15.0:
-                    held_hint = True
                 placed = LiveTrainSample(
                     trip_id=trip_id,
                     route=route,
@@ -1187,17 +1255,17 @@ def parse_gtfs_feed_message(
                     speed=0.0,
                     direction=direction,
                     dwelling=True,
-                    held_hint=held_hint,
                     stop_id=v_stop,
+                    next_stop_id=v_stop,
+                    eta_sec=0.0,
                 )
 
         # 2) Interpolate between consecutive mapped stop_time_updates bracketing now_ts
         if placed is None:
             for i in range(len(mapped) - 1):
                 d0, sid0, arr0, dep0 = mapped[i]
-                d1, _sid1, arr1, _dep1 = mapped[i + 1]
+                d1, sid1, arr1, _dep1 = mapped[i + 1]
                 if arr0 <= now_ts <= dep0:
-                    held_hint = (now_ts - arr0) >= STALL_HOLD_SEC
                     placed = LiveTrainSample(
                         trip_id=trip_id,
                         route=route,
@@ -1205,8 +1273,9 @@ def parse_gtfs_feed_message(
                         speed=0.0,
                         direction=direction,
                         dwelling=True,
-                        held_hint=held_hint,
                         stop_id=sid0,
+                        next_stop_id=sid0,
+                        eta_sec=0.0,
                     )
                     break
                 if dep0 <= now_ts <= arr1 and arr1 > dep0:
@@ -1223,8 +1292,9 @@ def parse_gtfs_feed_message(
                         speed=speed,
                         direction=1 if d1 >= d0 else -1,
                         dwelling=False,
-                        held_hint=False,
                         stop_id=sid0,
+                        next_stop_id=sid1,
+                        eta_sec=max(0.0, arr1 - now_ts),
                     )
                     break
 
@@ -1232,36 +1302,23 @@ def parse_gtfs_feed_message(
         if placed is None:
             d0, sid0, arr0, dep0 = mapped[0]
             dt_ahead = arr0 - now_ts
-            if -STALL_HOLD_SEC * 2.0 <= dt_ahead <= 110.0:
-                if dt_ahead < -STALL_HOLD_SEC and len(mapped) >= 2:
-                    # Past first stop's time and still hasn't cleared
-                    placed = LiveTrainSample(
-                        trip_id=trip_id,
-                        route=route,
-                        dist=d0,
-                        speed=0.0,
-                        direction=direction,
-                        dwelling=True,
-                        held_hint=True,
-                        stop_id=sid0,
-                    )
-                else:
-                    # Smoothly approach the first upcoming stop
-                    avg_speed = 0.22 * direction
-                    if len(mapped) >= 2 and mapped[1][2] > dep0:
-                        est = (mapped[1][0] - d0) / max(10.0, mapped[1][2] - dep0)
-                        avg_speed = max(-2.0, min(2.0, est))
-                    est_dist = max(0.0, min(track.total_len, d0 - avg_speed * max(0.0, dt_ahead)))
-                    placed = LiveTrainSample(
-                        trip_id=trip_id,
-                        route=route,
-                        dist=est_dist,
-                        speed=avg_speed,
-                        direction=direction,
-                        dwelling=(dt_ahead <= 4.0),
-                        held_hint=False,
-                        stop_id=sid0,
-                    )
+            if -30.0 <= dt_ahead <= 110.0:
+                avg_speed = 0.22 * direction
+                if len(mapped) >= 2 and mapped[1][2] > dep0:
+                    est = (mapped[1][0] - d0) / max(10.0, mapped[1][2] - dep0)
+                    avg_speed = max(-2.0, min(2.0, est))
+                est_dist = max(0.0, min(track.total_len, d0 - avg_speed * max(0.0, dt_ahead)))
+                placed = LiveTrainSample(
+                    trip_id=trip_id,
+                    route=route,
+                    dist=est_dist,
+                    speed=0.0 if dt_ahead <= 0.0 else avg_speed,
+                    direction=direction,
+                    dwelling=(dt_ahead <= 4.0),
+                    stop_id=sid0,
+                    next_stop_id=sid0,
+                    eta_sec=max(0.0, dt_ahead),
+                )
 
         if placed is not None:
             seen_trips.add(trip_id)
@@ -1348,14 +1405,18 @@ class SubwayMap(Screensaver):
         self._sim_time: float = 0.0
         self._dt: float = self._tick_sleep if self._tick_sleep > 0 else DEFAULT_TICK_SLEEP
 
-        # Trains & events
+        # Trains & calm spotlight events
         self._trains: list[TrainState] = []
         self._using_live: bool = False
         self._last_overtake_check: float = 0.0
         self._prev_pair_along: dict[tuple[str, str], float] = {}
-        self._recent_overtakes: list[tuple[float, float, float, str]] = []  # (sim_t, wx, wy, route)
+        # (sim_t, wx, wy, exp_route, loc_route)
+        self._recent_overtakes: list[tuple[float, float, float, str, str]] = []
         self._spotlighted_trains: dict[str, float] = {}  # train_id -> sim_time last spotlighted
-        self._next_synthetic_stall: float = 16.0
+        self._spotlighted_stops: dict[str, float] = {}   # stop_id -> sim_time last spotlighted
+        self._arrival_ripples: list[ArrivalRipple] = []
+        self._arrival_rippled_target: str = ''
+        self._want_event_next: bool = True
 
         # Background MTA GTFS-RT fetcher state
         self._stop_event = threading.Event()
@@ -1398,7 +1459,10 @@ class SubwayMap(Screensaver):
         self._prev_pair_along.clear()
         self._recent_overtakes.clear()
         self._spotlighted_trains.clear()
-        self._next_synthetic_stall = self._rng.uniform(14.0, 24.0)
+        self._spotlighted_stops.clear()
+        self._arrival_ripples.clear()
+        self._arrival_rippled_target = ''
+        self._want_event_next = True
 
         # Reset camera directly at HOME: Prospect Heights
         self._current_vista = VISTA_HOME
@@ -1493,6 +1557,7 @@ class SubwayMap(Screensaver):
 
     def _apply_live_samples(self, samples: list[LiveTrainSample], snap_ts: float) -> None:
         """Merge live GTFS-RT train samples smoothly into active TrainState list."""
+        del snap_ts
         existing = {t.train_id: t for t in self._trains if t.is_live}
         merged: list[TrainState] = []
 
@@ -1502,48 +1567,32 @@ class SubwayMap(Screensaver):
                 continue
             prev = existing.get(s.trip_id)
             if prev is not None:
-                moved = abs(s.dist - prev.last_moved_dist)
-                # Ignore terminal hold zones (within 3 world units of either end)
-                near_terminal = s.dist <= 3.0 or s.dist >= (track.total_len - 3.0)
-                if moved >= 0.55:
-                    last_moved_ts = snap_ts
-                    last_moved_dist = s.dist
-                    stalled = s.held_hint and not near_terminal
-                else:
-                    last_moved_ts = prev.last_moved_ts
-                    last_moved_dist = prev.last_moved_dist
-                    stalled = (
-                        (s.held_hint or (snap_ts - last_moved_ts) >= STALL_HOLD_SEC)
-                        and not near_terminal
-                    )
                 prev.target_dist = s.dist
-                prev.speed = 0.0 if stalled else s.speed
+                prev.speed = s.speed
                 prev.direction = s.direction
                 prev.dwelling = s.dwelling
-                prev.stalled = stalled
-                prev.last_moved_ts = last_moved_ts
-                prev.last_moved_dist = last_moved_dist
+                prev.current_stop_id = s.stop_id
+                prev.next_stop_id = s.next_stop_id
+                prev.eta_sec = s.eta_sec
                 merged.append(prev)
             else:
                 wx, wy, ux, uy = track.sample(s.dist, s.direction)
-                near_terminal = s.dist <= 3.0 or s.dist >= (track.total_len - 3.0)
-                stalled = s.held_hint and not near_terminal
                 merged.append(
                     TrainState(
                         train_id=s.trip_id,
                         route=s.route,
                         dist=s.dist,
                         target_dist=s.dist,
-                        speed=0.0 if stalled else s.speed,
+                        speed=s.speed,
                         direction=s.direction,
                         wx=wx,
                         wy=wy,
                         ux=ux,
                         uy=uy,
                         dwelling=s.dwelling,
-                        stalled=stalled,
-                        last_moved_ts=snap_ts,
-                        last_moved_dist=s.dist,
+                        current_stop_id=s.stop_id,
+                        next_stop_id=s.next_stop_id,
+                        eta_sec=s.eta_sec,
                         is_live=True,
                     )
                 )
@@ -1623,10 +1672,39 @@ class SubwayMap(Screensaver):
         return 0
 
     def _update_trains(self, dt: float) -> None:
+        # Expire completed arrival ripples
+        if self._arrival_ripples:
+            self._arrival_ripples = [
+                rp for rp in self._arrival_ripples
+                if (self._sim_time - rp.start_t) < ARRIVAL_RIPPLE_DURATION
+            ]
         if self._using_live:
             self._update_live_trains(dt)
         else:
             self._update_synthetic_trains(dt)
+
+    def _emit_spotlight_ripple_if_matching(self, train: TrainState, stop_id: str) -> None:
+        """Emit one gentle line-colored ripple when the spotlighted train pulls into its station."""
+        if self._in_transition:
+            return
+        vista = self._current_vista
+        if not vista.target_stop_id:
+            return
+        ripple_key = f'{vista.key}:{train.train_id}:{stop_id}'
+        if self._arrival_rippled_target == ripple_key:
+            return
+        matches_train = vista.target_train_id == train.train_id
+        matches_stop = stop_id == vista.target_stop_id
+        if matches_stop and (matches_train or vista.accent_route == train.route):
+            self._arrival_rippled_target = ripple_key
+            self._arrival_ripples.append(
+                ArrivalRipple(
+                    wx=train.wx,
+                    wy=train.wy,
+                    color=ROUTE_COLORS[train.route],
+                    start_t=self._sim_time,
+                )
+            )
 
     def _update_live_trains(self, dt: float) -> None:
         for train in self._trains:
@@ -1636,26 +1714,27 @@ class SubwayMap(Screensaver):
             if train.overtake_flash > 0.0:
                 train.overtake_flash = max(0.0, train.overtake_flash - dt * 1.45)
 
-            if not train.stalled:
-                # Dead-reckon smoothly along track + softly converge toward latest GTFS snapshot
-                train.target_dist = max(0.0, min(track.total_len, train.target_dist + train.speed * dt))
-                err = train.target_dist - train.dist
-                if abs(err) > 14.0:
-                    train.dist = train.target_dist
-                else:
-                    train.dist += err * min(1.0, dt * 2.5)
-                train.dist = max(0.0, min(track.total_len, train.dist))
+            if train.eta_sec > 0.0 and train.eta_sec < 900.0:
+                train.eta_sec = max(0.0, train.eta_sec - dt)
 
+            # Dead-reckon smoothly along track + softly converge toward latest GTFS snapshot
+            train.target_dist = max(0.0, min(track.total_len, train.target_dist + train.speed * dt))
+            err = train.target_dist - train.dist
+            if abs(err) > 14.0:
+                train.dist = train.target_dist
+            else:
+                train.dist += err * min(1.0, dt * 2.5)
+            train.dist = max(0.0, min(track.total_len, train.dist))
             train.wx, train.wy, train.ux, train.uy = track.sample(train.dist, train.direction)
 
-    def _update_synthetic_trains(self, dt: float) -> None:
-        # Periodically trigger a realistic held/stalled signal incident on a key corridor
-        has_stall = any(t.stalled for t in self._trains)
-        if not has_stall and self._sim_time >= self._next_synthetic_stall:
-            self._trigger_synthetic_stall()
-            self._next_synthetic_stall = self._sim_time + self._rng.uniform(36.0, 56.0)
+            # Check if this train just arrived at the spotlighted station
+            if train.next_stop_id and train.next_stop_id in track.stop_dist:
+                stop_d = track.stop_dist[train.next_stop_id]
+                if abs(train.dist - stop_d) <= 1.2 or train.dwelling:
+                    self._emit_spotlight_ripple_if_matching(train, train.next_stop_id)
 
-        # Group by (route, direction) to enforce realistic block signaling / queueing!
+    def _update_synthetic_trains(self, dt: float) -> None:
+        # Group by (route, direction) to enforce smooth headway spacing
         by_lane: dict[tuple[str, int], list[TrainState]] = {}
         for train in self._trains:
             by_lane.setdefault((train.route, train.direction), []).append(train)
@@ -1670,16 +1749,9 @@ class SubwayMap(Screensaver):
                 if train.overtake_flash > 0.0:
                     train.overtake_flash = max(0.0, train.overtake_flash - dt * 1.45)
 
-                if train.stalled:
-                    train.stall_remaining -= dt
-                    if train.stall_remaining <= 0.0:
-                        train.stalled = False
-                    train.wx, train.wy, train.ux, train.uy = track.sample(train.dist, train.direction)
-                    lead_dist = train.dist
-                    continue
-
                 if train.dwelling:
                     train.dwell_remaining -= dt
+                    train.eta_sec = 0.0
                     if train.dwell_remaining <= 0.0:
                         train.dwelling = False
                         train.next_stop_idx = self._find_next_stop_idx(track, train.dist, train.direction)
@@ -1687,7 +1759,7 @@ class SubwayMap(Screensaver):
                     lead_dist = train.dist
                     continue
 
-                # Block-signal spacing behind a leading train on the same track
+                # Smooth headway spacing behind a leading train on the same track
                 eff_speed = train.speed
                 if lead_dist is not None:
                     gap = (lead_dist - train.dist) * direction
@@ -1698,9 +1770,12 @@ class SubwayMap(Screensaver):
 
                 new_dist = train.dist + eff_speed * dt
 
-                # Check station stop dwell
+                # Check station stop dwell & update upcoming stop / ETA metadata
                 if track.stop_list and 0 <= train.next_stop_idx < len(track.stop_list):
-                    stop_d, _sid, is_exp_stop = track.stop_list[train.next_stop_idx]
+                    stop_d, sid, is_exp_stop = track.stop_list[train.next_stop_idx]
+                    train.next_stop_id = sid
+                    rem_d = abs(stop_d - new_dist)
+                    train.eta_sec = rem_d / max(0.5, abs(eff_speed)) if abs(eff_speed) > 0.1 else 99.0
                     crossed = (
                         (direction > 0 and train.dist < stop_d <= new_dist)
                         or (direction < 0 and train.dist > stop_d >= new_dist)
@@ -1713,7 +1788,15 @@ class SubwayMap(Screensaver):
                         if should_stop:
                             new_dist = stop_d
                             train.dwelling = True
-                            train.dwell_remaining = self._rng.uniform(0.9, 1.9)
+                            train.current_stop_id = sid
+                            train.eta_sec = 0.0
+                            train.dwell_remaining = self._rng.uniform(1.1, 2.2)
+                            train.dist = new_dist
+                            train.wx, train.wy, train.ux, train.uy = track.sample(train.dist, train.direction)
+                            self._emit_spotlight_ripple_if_matching(train, sid)
+                            lead_dist = train.dist
+                            continue
+                        train.next_stop_idx = self._find_next_stop_idx(track, new_dist, direction)
 
                 # Turn around cleanly at route terminals
                 if new_dist >= track.total_len:
@@ -1735,30 +1818,6 @@ class SubwayMap(Screensaver):
                 train.wx, train.wy, train.ux, train.uy = track.sample(train.dist, train.direction)
                 lead_dist = train.dist
 
-    def _trigger_synthetic_stall(self) -> None:
-        """Select a visible mid-corridor train for a realistic signal hold."""
-        priority_routes = ('2', '3', '4', 'Q', 'B', 'C', 'G', 'L', 'A', 'N')
-        candidates: list[TrainState] = []
-        for t in self._trains:
-            if t.route not in priority_routes:
-                continue
-            track = ROUTE_TRACKS[t.route]
-            # Avoid outer terminals so queued trains visibly stack behind it
-            if 18.0 < t.dist < (track.total_len - 18.0):
-                # Prefer core Brooklyn/Manhattan zone
-                if 70.0 <= t.wx <= 185.0 and 82.0 <= t.wy <= 212.0:
-                    candidates.append(t)
-        if not candidates:
-            return
-        # Strongly favor trains near Prospect Heights / Barclays / Midtown
-        candidates.sort(
-            key=lambda t: math.hypot(t.wx - HOME_POS[0], t.wy - HOME_POS[1]) + self._rng.uniform(0.0, 55.0)
-        )
-        chosen = candidates[0]
-        chosen.stalled = True
-        chosen.dwelling = False
-        chosen.stall_remaining = self._rng.uniform(18.0, 25.0)
-
     # ------------------------------------------------------------------
     # Express Overtake Detection (Live + Synthetic)
     # ------------------------------------------------------------------
@@ -1773,7 +1832,7 @@ class SubwayMap(Screensaver):
         ]
 
         # Separate express and local trains in core corridors
-        exp_trains = [t for t in self._trains if t.route in ('4', '5', '2', '3', 'A', 'B', 'D', 'N', 'Q') and not t.stalled]
+        exp_trains = [t for t in self._trains if t.route in ('4', '5', '2', '3', 'A', 'B', 'D', 'N', 'Q')]
         loc_trains = [t for t in self._trains if t.route in ('1', '2', '3', '6', 'C', 'E', 'Q', 'R', 'N')]
 
         new_along: dict[tuple[str, str], float] = {}
@@ -1800,7 +1859,7 @@ class SubwayMap(Screensaver):
                 if prev is not None and prev < 0.0 <= along:
                     exp.overtake_flash = 1.0
                     loc.overtake_flash = 0.85
-                    self._recent_overtakes.append((self._sim_time, exp.wx, exp.wy, exp.route))
+                    self._recent_overtakes.append((self._sim_time, exp.wx, exp.wy, exp.route, loc.route))
 
         self._prev_pair_along = new_along
 
@@ -1846,11 +1905,18 @@ class SubwayMap(Screensaver):
                 self._in_transition = False
                 self._dwell_start_t = self._sim_time
                 self._label_start_t = self._sim_time
+                self._arrival_rippled_target = ''
+                # If arriving directly at a train already docked at our spotlight stop, emit one soft ripple
+                if self._current_vista.target_stop_id:
+                    for t in self._trains:
+                        if t.train_id == self._current_vista.target_train_id and t.dwelling:
+                            self._emit_spotlight_ripple_if_matching(t, self._current_vista.target_stop_id)
+                            break
         else:
             dwell_elapsed = self._sim_time - self._dwell_start_t
             target_dwell = self._dwell_duration
-            if self._current_vista.is_alert:
-                target_dwell = min(self._dwell_duration, 8.5)
+            if self._current_vista.target_stop_id:
+                target_dwell = min(self._dwell_duration, 9.5)
             if dwell_elapsed >= target_dwell:
                 next_vista = self._pick_next_vista()
                 self._start_transition(next_vista)
@@ -1861,6 +1927,51 @@ class SubwayMap(Screensaver):
         self._trans_from = (self._cam_x, self._cam_y, self._cam_zoom)
         self._trans_to = target
 
+    def _pick_arrival_vista(self) -> CameraVista | None:
+        """Pick an approaching or arriving train at a named station for a calm spotlight."""
+        candidates: list[tuple[float, TrainState, str, float, float]] = []
+        for t in self._trains:
+            if (self._sim_time - self._spotlighted_trains.get(t.train_id, -999.0)) < EVENT_SPOTLIGHT_COOLDOWN_SEC:
+                continue
+            sid = t.next_stop_id or t.current_stop_id
+            if not sid or sid not in STOP_NAMES:
+                continue
+            if (self._sim_time - self._spotlighted_stops.get(sid, -999.0)) < EVENT_SPOTLIGHT_COOLDOWN_SEC:
+                continue
+            track = ROUTE_TRACKS.get(t.route)
+            if track is None or sid not in track.stop_dist:
+                continue
+            # Prefer trains arriving right as our 3.2s camera transition lands (eta 1.5..10s)
+            if not (0.0 <= t.eta_sec <= 14.0):
+                continue
+            stop_d = track.stop_dist[sid]
+            sx, sy, _, _ = track.sample(stop_d, t.direction)
+            # Score: prioritize Prospect Heights / iconic hubs + ideal arrival timing
+            timing_err = abs(t.eta_sec - 4.2)
+            home_dist = math.hypot(sx - HOME_POS[0], sy - HOME_POS[1])
+            hub_bonus = -14.0 if sid in SPOTLIGHT_STOPS else 0.0
+            score = timing_err * 2.5 + home_dist * 0.22 + hub_bonus + self._rng.uniform(0.0, 12.0)
+            candidates.append((score, t, sid, sx, sy))
+
+        if not candidates:
+            return None
+        candidates.sort(key=lambda item: item[0])
+        _, chosen, sid, sx, sy = candidates[0]
+        self._spotlighted_trains[chosen.train_id] = self._sim_time
+        self._spotlighted_stops[sid] = self._sim_time
+        r_lbl = 'S' if chosen.route in ('FS', 'GS') else chosen.route
+        stop_name = STOP_NAMES[sid]
+        return CameraVista(
+            key=f'arr_{chosen.train_id}_{sid}',
+            label=f'{r_lbl} {stop_name}',
+            cx=round(sx) + 0.5,
+            cy=round(sy) + 0.5,
+            zoom=1.00,
+            accent_route=chosen.route,
+            target_train_id=chosen.train_id,
+            target_stop_id=sid,
+        )
+
     def _pick_next_vista(self) -> CameraVista:
         # Return home to Prospect Heights every 3 vistas
         if self._current_vista.key != 'home' and self._hops_since_home >= 3:
@@ -1869,44 +1980,31 @@ class SubwayMap(Screensaver):
 
         self._hops_since_home += 1
 
-        # Priority 1: Live stalled / held train alert
-        stalled_candidates = [
-            t for t in self._trains
-            if t.stalled
-            and (self._sim_time - self._spotlighted_trains.get(t.train_id, -999.0)) > EVENT_SPOTLIGHT_COOLDOWN_SEC
-        ]
-        if stalled_candidates:
-            # Prefer nearest stalled train to home
-            stalled_candidates.sort(
-                key=lambda t: math.hypot(t.wx - HOME_POS[0], t.wy - HOME_POS[1])
-            )
-            t = stalled_candidates[0]
-            self._spotlighted_trains[t.train_id] = self._sim_time
-            r_lbl = 'S' if t.route in ('FS', 'GS') else t.route
-            return CameraVista(
-                key=f'held_{t.train_id}',
-                label=f'HELD {r_lbl}',
-                cx=round(t.wx) + 0.5,
-                cy=round(t.wy) + 0.5,
-                zoom=1.00,
-                is_alert=True,
-                alert_color=(245, 160, 48),
-            )
+        # Alternate smoothly between live events (express pass / station arrival) and curated vistas
+        try_event = self._want_event_next
+        self._want_event_next = not self._want_event_next
 
-        # Priority 2: Recent express overtake
-        if self._recent_overtakes:
-            _t0, ox, oy, oroute = self._recent_overtakes[-1]
-            self._recent_overtakes.clear()
-            return CameraVista(
-                key=f'exp_{oroute}',
-                label=f'EXP {oroute}',
-                cx=round(ox) + 0.5,
-                cy=round(oy) + 0.5,
-                zoom=1.00,
-                is_alert=False,
-            )
+        if try_event:
+            # 1) Live express overtake / parallel pass
+            if self._recent_overtakes:
+                _t0, ox, oy, exp_r, loc_r = self._recent_overtakes[-1]
+                self._recent_overtakes.clear()
+                return CameraVista(
+                    key=f'pass_{exp_r}_{loc_r}',
+                    label=f'{exp_r} PASS {loc_r}',
+                    cx=round(ox) + 0.5,
+                    cy=round(oy) + 0.5,
+                    zoom=1.00,
+                    accent_route=exp_r,
+                    accent_route2=loc_r,
+                )
 
-        # Priority 3: Iconic NYC Vignelli vistas in clean rotation
+            # 2) Calm live station arrival (names line & stop!)
+            arrival = self._pick_arrival_vista()
+            if arrival is not None:
+                return arrival
+
+        # 3) Curated NYC Vignelli vistas in clean rotation
         vista = CURATED_VISTAS[self._vista_cursor % len(CURATED_VISTAS)]
         self._vista_cursor += 1
         return vista
@@ -1917,7 +2015,8 @@ class SubwayMap(Screensaver):
         cy: float,
         zoom: float,
         label: str = '',
-        is_alert: bool = False,
+        accent_route: str = '',
+        accent_route2: str = '',
         in_transition: bool = False,
     ) -> None:
         """Position camera deterministically (useful for testing/contact sheets)."""
@@ -1931,7 +2030,8 @@ class SubwayMap(Screensaver):
             cx=cx,
             cy=cy,
             zoom=zoom,
-            is_alert=is_alert,
+            accent_route=accent_route,
+            accent_route2=accent_route2,
         )
         self._dwell_start_t = self._sim_time
         self._label_start_t = self._sim_time - 0.8 if label else -99.0
@@ -2145,8 +2245,9 @@ class SubwayMap(Screensaver):
         # Draw HOME beacon (Prospect Pl & Washington Ave)
         self._draw_home_beacon(buf, eff_zoom)
 
-        # Draw live luminous train pulse packets + overtake glints + stall rings
+        # Draw live luminous train pulse packets + calm spotlight arrival ripples
         self._draw_trains(buf, eff_zoom)
+        self._draw_arrival_ripples(buf, eff_zoom)
 
         # Optional quiet location tag (only on >= 48px wide displays, fades away cleanly)
         if self._show_labels and self._width >= 48 and not self._in_transition:
@@ -2188,16 +2289,11 @@ class SubwayMap(Screensaver):
         inv_zoom = 1.0 / eff_zoom
         cx_shift = w * 0.5 - 0.5
         cy_shift = h * 0.5 - 0.5
-        stalled_trains: list[tuple[float, float, TrainState]] = []
 
         for train in self._trains:
             sx = (train.wx - self._cam_x) * inv_zoom + cx_shift
             sy = (train.wy - self._cam_y) * inv_zoom + cy_shift
             if sx < -3.0 or sx > w + 2.0 or sy < -3.0 or sy > h + 2.0:
-                continue
-
-            if train.stalled:
-                stalled_trains.append((sx, sy, train))
                 continue
 
             r, g, b = ROUTE_COLORS[train.route]
@@ -2243,52 +2339,31 @@ class SubwayMap(Screensaver):
                 if 0 <= px < w and 0 <= py < h:
                     buf[py, px] = np.maximum(buf[py, px], glint)
 
-        # Draw stalled / held trains LAST so interlocking hazard rings always pop!
-        for sx, sy, train in stalled_trains:
-            self._draw_stalled_train(buf, sx, sy, train, tight_view)
-
-    def _draw_stalled_train(
-        self,
-        buf: NDArray[np.float32],
-        sx: float,
-        sy: float,
-        train: TrainState,
-        tight_view: bool,
-    ) -> None:
+    def _draw_arrival_ripples(self, buf: NDArray[np.float32], eff_zoom: float) -> None:
+        """Render delicate one-shot line-colored ripples on spotlighted station arrivals."""
+        if not self._arrival_ripples or self._cam_zoom > 2.2:
+            return
         w, h = self._width, self._height
-        ix = int(round(sx))
-        iy = int(round(sy))
+        inv_zoom = 1.0 / eff_zoom
+        cx_shift = w * 0.5 - 0.5
+        cy_shift = h * 0.5 - 0.5
 
-        phase = (self._sim_time * 1.25) % 1.0
-        blink = 0.5 + 0.5 * math.sin(self._sim_time * 7.5)
-        amber = np.array([255.0, 170.0, 20.0], dtype=np.float32)
-        red = np.array([255.0, 32.0, 24.0], dtype=np.float32)
-        white_hot = np.array([255.0, 238.0, 196.0], dtype=np.float32)
-        line_col = np.array(ROUTE_COLORS[train.route], dtype=np.float32)
-
-        if tight_view:
-            # 1) Subtle 1px dark contrast moat around the held block so the ring pops cleanly
-            for ox, oy in ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)):
-                px, py = ix + ox, iy + oy
-                if 0 <= px < w and 0 <= py < h:
-                    buf[py, px] *= 0.35
-
-            # 2) Crisp permanent inner interlocking amber/red diamond at Manhattan radius 2
-            inner_gain = 0.62 + 0.38 * blink
-            inner_col = (amber * 0.65 + red * 0.35) * inner_gain
-            for dx, dy in (
-                (-2, 0), (2, 0), (0, -2), (0, 2),
-                (-1, -1), (1, -1), (-1, 1), (1, 1),
-            ):
-                px, py = ix + dx, iy + dy
-                if 0 <= px < w and 0 <= py < h:
-                    buf[py, px] = np.maximum(buf[py, px], inner_col)
-
-            # 3) Expanding outer sonar pulse ring (radius 2.2 -> 4.6)
-            radius = 2.2 + phase * 2.4
-            ring_alpha = (1.0 - phase) * 0.92
-            ring_col = amber * (1.0 - 0.6 * phase) + red * (0.6 * phase)
-            r_int = int(math.ceil(radius)) + 1
+        for rp in self._arrival_ripples:
+            age = self._sim_time - rp.start_t
+            if age < 0.0 or age >= ARRIVAL_RIPPLE_DURATION:
+                continue
+            p = age / ARRIVAL_RIPPLE_DURATION
+            # Gentle ease-out diamond expansion from Manhattan radius 1.0 -> 3.6
+            rad = 1.0 + (1.0 - (1.0 - p) ** 2) * 2.6
+            fade = ((1.0 - p) ** 1.4) * 0.72
+            if fade <= 0.03:
+                continue
+            sx = (rp.wx - self._cam_x) * inv_zoom + cx_shift
+            sy = (rp.wy - self._cam_y) * inv_zoom + cy_shift
+            ix = int(round(sx))
+            iy = int(round(sy))
+            col = np.array(rp.color, dtype=np.float32) * 0.7 + 255.0 * 0.3
+            r_int = int(math.ceil(rad)) + 1
             for dy in range(-r_int, r_int + 1):
                 py = iy + dy
                 if py < 0 or py >= h:
@@ -2297,55 +2372,40 @@ class SubwayMap(Screensaver):
                     px = ix + dx
                     if px < 0 or px >= w:
                         continue
-                    dist = math.hypot(dx, dy)
-                    if abs(dist - radius) <= 0.52:
-                        weight = (1.0 - abs(dist - radius) / 0.52) * ring_alpha
-                        buf[py, px] = np.maximum(buf[py, px], ring_col * weight)
-
-            # 4) Blinking scarlet interlocking signal pip beside track
-            sig_x = ix + int(round(-train.uy * 3.0))
-            sig_y = iy + int(round(train.ux * 3.0))
-            if 0 <= sig_x < w and 0 <= sig_y < h and blink > 0.30:
-                buf[sig_y, sig_x] = red
-        else:
-            # Wide overview: unmistakable pulsing amber/red 4-neighbor beacon
-            halo_col = (amber * 0.6 + red * 0.4) * (0.45 + 0.55 * blink)
-            for ox, oy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-                px, py = ix + ox, iy + oy
-                if 0 <= px < w and 0 <= py < h:
-                    buf[py, px] = np.maximum(buf[py, px], halo_col)
-
-        # 5) Stalled train core: blazing white-amber strobe over route body
-        core = line_col * (0.35 + 0.35 * (1.0 - blink)) + white_hot * (0.35 + 0.45 * blink)
-        if 0 <= ix < w and 0 <= iy < h:
-            buf[iy, ix] = np.clip(core, 0.0, 255.0)
-        bx = int(round(sx - train.ux))
-        by = int(round(sy - train.uy))
-        if 0 <= bx < w and 0 <= by < h:
-            buf[by, bx] = np.clip(line_col * 0.85 + red * 0.35, 0.0, 255.0)
+                    # Crisp Manhattan diamond distance matches Vignelli 45 deg aesthetic
+                    d = abs(dx) + abs(dy)
+                    diff = abs(d - rad)
+                    if diff < 0.65:
+                        weight = (1.0 - diff / 0.65) * fade
+                        buf[py, px] = np.maximum(buf[py, px], col * weight)
 
     def _draw_location_tag(self, buf: NDArray[np.float32]) -> None:
-        """Quietly fade a minimal 3x5 location tag in bottom-left, then vanish."""
+        """Quietly fade a minimal 3x5 Vignelli-colored location tag in bottom-left, then vanish."""
         label = self._current_vista.label
         if not label:
             return
         age = self._sim_time - self._label_start_t
-        if age < 0.0 or age > 4.2:
+        if age < 0.0 or age > 4.4:
             return
 
-        # Smooth fade in (0.4s) -> hold (3.1s) -> fade out (0.7s)
+        # Smooth fade in (0.4s) -> hold (3.3s) -> fade out (0.7s)
         if age < 0.4:
             alpha = age / 0.4
-        elif age < 3.5:
+        elif age < 3.7:
             alpha = 1.0
         else:
-            alpha = max(0.0, 1.0 - (age - 3.5) / 0.7)
+            alpha = max(0.0, 1.0 - (age - 3.7) / 0.7)
 
         if alpha <= 0.02:
             return
 
         w, h = self._width, self._height
-        text_w = len(label) * 4 - 1
+        upper = label.upper()
+        # Trim neatly if a station name ever exceeds width
+        max_chars = max(1, (w - 4) // 4)
+        if len(upper) > max_chars:
+            upper = upper[:max_chars].rstrip()
+        text_w = len(upper) * 4 - 1
         x0 = 2
         y0 = h - 7
         if y0 < 1:
@@ -2358,14 +2418,26 @@ class SubwayMap(Screensaver):
         scrim_y1 = min(h, y0 + 6)
         buf[scrim_y0:scrim_y1, scrim_x0:scrim_x1] *= (1.0 - 0.72 * alpha)
 
-        if self._current_vista.is_alert:
-            ar, ag, ab = self._current_vista.alert_color
-            text_col = np.array([float(ar), float(ag), float(ab)], dtype=np.float32) * 0.90
-        else:
-            text_col = np.array([142.0, 146.0, 156.0], dtype=np.float32)
+        base_col = np.array([150.0, 154.0, 164.0], dtype=np.float32)
+        c1: NDArray[np.float32] | None = None
+        if self._current_vista.accent_route in ROUTE_COLORS:
+            c1 = np.array(ROUTE_COLORS[self._current_vista.accent_route], dtype=np.float32)
+            # Lift dark blues/greens slightly so single-character line bullets stay crisp
+            c1 = c1 * 0.85 + 255.0 * 0.15
+        c2: NDArray[np.float32] | None = None
+        if self._current_vista.accent_route2 in ROUTE_COLORS:
+            c2 = np.array(ROUTE_COLORS[self._current_vista.accent_route2], dtype=np.float32)
+            c2 = c2 * 0.85 + 255.0 * 0.15
 
         cursor = x0
-        for ch in label.upper():
+        last_idx = len(upper) - 1
+        for idx, ch in enumerate(upper):
+            if idx == 0 and c1 is not None:
+                char_col = c1
+            elif idx == last_idx and c2 is not None:
+                char_col = c2
+            else:
+                char_col = base_col
             pattern = FONT_3X5.get(ch)
             if pattern is not None:
                 for dy, row in enumerate(pattern):
@@ -2376,7 +2448,7 @@ class SubwayMap(Screensaver):
                         if bit:
                             px = cursor + dx
                             if 0 <= px < w:
-                                buf[py, px] = buf[py, px] * (1.0 - alpha) + text_col * alpha
+                                buf[py, px] = buf[py, px] * (1.0 - alpha) + char_col * alpha
             cursor += 4
 
     # ------------------------------------------------------------------
