@@ -21,6 +21,18 @@ class LedFramePlayer(FramePlayerBase):
         self.__last_driver_brightness = None
         self.__brightness_cache_time = 0
 
+        self.__display_height = Config.get_or_throw('leds.display_height')
+        self.__display_width = Config.get_or_throw('leds.display_width')
+        flips: tuple[int, ...] = ()
+        if Config.get('leds.flip_y'):
+            flips += (0,)
+        if Config.get('leds.flip_x'):
+            flips += (1,)
+        self.__flips = flips
+        self.__transformed_frame = np.zeros(
+            (self.__display_height, self.__display_width, 3), dtype=np.uint8
+        )
+
         # Check if gamma correction should be applied
         # RGB Matrix panels typically don't need the aggressive gamma/color correction
         # that was calibrated for APA102 LED strips
@@ -59,18 +71,30 @@ class LedFramePlayer(FramePlayerBase):
         self.__scale_green_gamma_curves = None
         self.__scale_blue_gamma_curves = None
 
-        # Memoizing the specific gamma curve index for static gamma videos enables us to shave
-        # 1 or 2 milliseconds off the loop per frame. See: self.__set_frame_pixels
+        # Memoizing the specific gamma curve index as contiguous uint8 arrays avoids
+        # rebuilding numpy arrays from Python lists on every frame.
         if VideoColorMode.is_color_mode_rgb(video_color_mode):
             # static gamma
-            self.__scale_red_gamma_curve = self.__gamma_controller.scale_red_curves[Gamma.DEFAULT_GAMMA_INDEX]
-            self.__scale_green_gamma_curve = self.__gamma_controller.scale_green_curves[Gamma.DEFAULT_GAMMA_INDEX]
-            self.__scale_blue_gamma_curve = self.__gamma_controller.scale_blue_curves[Gamma.DEFAULT_GAMMA_INDEX]
+            self.__scale_red_gamma_curve = np.asarray(
+                self.__gamma_controller.scale_red_curves[Gamma.DEFAULT_GAMMA_INDEX], dtype=np.uint8
+            )
+            self.__scale_green_gamma_curve = np.asarray(
+                self.__gamma_controller.scale_green_curves[Gamma.DEFAULT_GAMMA_INDEX], dtype=np.uint8
+            )
+            self.__scale_blue_gamma_curve = np.asarray(
+                self.__gamma_controller.scale_blue_curves[Gamma.DEFAULT_GAMMA_INDEX], dtype=np.uint8
+            )
         else:
             # dynamic gamma
-            self.__scale_red_gamma_curves = self.__gamma_controller.scale_red_curves
-            self.__scale_green_gamma_curves = self.__gamma_controller.scale_green_curves
-            self.__scale_blue_gamma_curves = self.__gamma_controller.scale_blue_curves
+            self.__scale_red_gamma_curves = np.asarray(
+                self.__gamma_controller.scale_red_curves, dtype=np.uint8
+            )
+            self.__scale_green_gamma_curves = np.asarray(
+                self.__gamma_controller.scale_green_curves, dtype=np.uint8
+            )
+            self.__scale_blue_gamma_curves = np.asarray(
+                self.__gamma_controller.scale_blue_curves, dtype=np.uint8
+            )
 
     def clear_screen(self):
         self.__driver.clear_screen()
@@ -146,67 +170,72 @@ class LedFramePlayer(FramePlayerBase):
     # such as color mode and flipping. The output is a 3d byte array suitable
     # for final display.
     def __transform_frame(self, frame):
-        shape = [Config.get_or_throw('leds.display_height'), Config.get_or_throw('leds.display_width'), 3]
-        transformed_frame = np.zeros(shape, np.uint8)
+        transformed_frame = self.__transformed_frame
+        color_mode = self.__video_color_mode
 
         if self.__gamma_enabled:
             gamma_index = Gamma.DEFAULT_GAMMA_INDEX
-            if not VideoColorMode.is_color_mode_rgb(self.__video_color_mode):
+            if not VideoColorMode.is_color_mode_rgb(color_mode):
                 gamma_index = self.__gamma_controller.getGammaIndexForMonochromeFrame(frame)
 
-            if self.__video_color_mode == VideoColorMode.COLOR_MODE_COLOR:
-                transformed_frame[:, :, 0] = np.take(self.__scale_red_gamma_curve, frame[:, :, 0])  # pyright: ignore[reportArgumentType, reportCallIssue]
-                transformed_frame[:, :, 1] = np.take(self.__scale_green_gamma_curve, frame[:, :, 1])  # pyright: ignore[reportArgumentType, reportCallIssue]
-                transformed_frame[:, :, 2] = np.take(self.__scale_blue_gamma_curve, frame[:, :, 2])  # pyright: ignore[reportArgumentType, reportCallIssue]
-            elif self.__video_color_mode == VideoColorMode.COLOR_MODE_R:
-                transformed_frame[:, :, 0] = np.take(self.__scale_red_gamma_curves[gamma_index], frame[:, :])  # pyright: ignore[reportOptionalSubscript]
-            elif self.__video_color_mode == VideoColorMode.COLOR_MODE_G:
-                transformed_frame[:, :, 1] = np.take(self.__scale_green_gamma_curves[gamma_index], frame[:, :])  # pyright: ignore[reportOptionalSubscript]
-            elif self.__video_color_mode == VideoColorMode.COLOR_MODE_B:
-                transformed_frame[:, :, 2] = np.take(self.__scale_blue_gamma_curves[gamma_index], frame[:, :])  # pyright: ignore[reportOptionalSubscript]
-            elif self.__video_color_mode == VideoColorMode.COLOR_MODE_BW:
-                transformed_frame[:, :, 0] = np.take(self.__scale_red_gamma_curves[gamma_index], frame[:, :])  # pyright: ignore[reportOptionalSubscript]
-                transformed_frame[:, :, 1] = np.take(self.__scale_green_gamma_curves[gamma_index], frame[:, :])  # pyright: ignore[reportOptionalSubscript]
-                transformed_frame[:, :, 2] = np.take(self.__scale_blue_gamma_curves[gamma_index], frame[:, :])  # pyright: ignore[reportOptionalSubscript]
-            elif self.__video_color_mode == VideoColorMode.COLOR_MODE_INVERT_COLOR:
-                transformed_frame[:, :, 0] = np.take(self.__scale_red_gamma_curve, 255 - frame[:, :, 0])  # pyright: ignore[reportArgumentType, reportCallIssue]
-                transformed_frame[:, :, 1] = np.take(self.__scale_green_gamma_curve, 255 - frame[:, :, 1])  # pyright: ignore[reportArgumentType, reportCallIssue]
-                transformed_frame[:, :, 2] = np.take(self.__scale_blue_gamma_curve, 255 - frame[:, :, 2])  # pyright: ignore[reportArgumentType, reportCallIssue]
-            elif self.__video_color_mode == VideoColorMode.COLOR_MODE_INVERT_BW:
-                transformed_frame[:, :, 0] = np.take(self.__scale_red_gamma_curves[gamma_index], 255 - frame[:, :])  # pyright: ignore[reportOptionalSubscript]
-                transformed_frame[:, :, 1] = np.take(self.__scale_green_gamma_curves[gamma_index], 255 - frame[:, :])  # pyright: ignore[reportOptionalSubscript]
-                transformed_frame[:, :, 2] = np.take(self.__scale_blue_gamma_curves[gamma_index], 255 - frame[:, :])  # pyright: ignore[reportOptionalSubscript]
+            if color_mode == VideoColorMode.COLOR_MODE_COLOR:
+                np.take(self.__scale_red_gamma_curve, frame[:, :, 0], out=transformed_frame[:, :, 0])  # pyright: ignore[reportArgumentType, reportCallIssue]
+                np.take(self.__scale_green_gamma_curve, frame[:, :, 1], out=transformed_frame[:, :, 1])  # pyright: ignore[reportArgumentType, reportCallIssue]
+                np.take(self.__scale_blue_gamma_curve, frame[:, :, 2], out=transformed_frame[:, :, 2])  # pyright: ignore[reportArgumentType, reportCallIssue]
+            elif color_mode == VideoColorMode.COLOR_MODE_R:
+                transformed_frame[:, :, 1:] = 0
+                np.take(self.__scale_red_gamma_curves[gamma_index], frame, out=transformed_frame[:, :, 0])  # pyright: ignore[reportOptionalSubscript]
+            elif color_mode == VideoColorMode.COLOR_MODE_G:
+                transformed_frame[:, :, 0] = 0
+                transformed_frame[:, :, 2] = 0
+                np.take(self.__scale_green_gamma_curves[gamma_index], frame, out=transformed_frame[:, :, 1])  # pyright: ignore[reportOptionalSubscript]
+            elif color_mode == VideoColorMode.COLOR_MODE_B:
+                transformed_frame[:, :, :2] = 0
+                np.take(self.__scale_blue_gamma_curves[gamma_index], frame, out=transformed_frame[:, :, 2])  # pyright: ignore[reportOptionalSubscript]
+            elif color_mode == VideoColorMode.COLOR_MODE_BW:
+                np.take(self.__scale_red_gamma_curves[gamma_index], frame, out=transformed_frame[:, :, 0])  # pyright: ignore[reportOptionalSubscript]
+                np.take(self.__scale_green_gamma_curves[gamma_index], frame, out=transformed_frame[:, :, 1])  # pyright: ignore[reportOptionalSubscript]
+                np.take(self.__scale_blue_gamma_curves[gamma_index], frame, out=transformed_frame[:, :, 2])  # pyright: ignore[reportOptionalSubscript]
+            elif color_mode == VideoColorMode.COLOR_MODE_INVERT_COLOR:
+                np.take(self.__scale_red_gamma_curve, 255 - frame[:, :, 0], out=transformed_frame[:, :, 0])  # pyright: ignore[reportArgumentType, reportCallIssue]
+                np.take(self.__scale_green_gamma_curve, 255 - frame[:, :, 1], out=transformed_frame[:, :, 1])  # pyright: ignore[reportArgumentType, reportCallIssue]
+                np.take(self.__scale_blue_gamma_curve, 255 - frame[:, :, 2], out=transformed_frame[:, :, 2])  # pyright: ignore[reportArgumentType, reportCallIssue]
+            elif color_mode == VideoColorMode.COLOR_MODE_INVERT_BW:
+                inv = 255 - frame
+                np.take(self.__scale_red_gamma_curves[gamma_index], inv, out=transformed_frame[:, :, 0])  # pyright: ignore[reportOptionalSubscript]
+                np.take(self.__scale_green_gamma_curves[gamma_index], inv, out=transformed_frame[:, :, 1])  # pyright: ignore[reportOptionalSubscript]
+                np.take(self.__scale_blue_gamma_curves[gamma_index], inv, out=transformed_frame[:, :, 2])  # pyright: ignore[reportOptionalSubscript]
             else:
-                raise Exception(f'Unexpected color mode: {self.__video_color_mode}.')
+                raise Exception(f'Unexpected color mode: {color_mode}.')
         else:
-            if self.__video_color_mode == VideoColorMode.COLOR_MODE_COLOR:
-                transformed_frame[:, :, :] = frame
-            elif self.__video_color_mode == VideoColorMode.COLOR_MODE_R:
-                transformed_frame[:, :, 0] = frame[:, :]
-            elif self.__video_color_mode == VideoColorMode.COLOR_MODE_G:
-                transformed_frame[:, :, 1] = frame[:, :]
-            elif self.__video_color_mode == VideoColorMode.COLOR_MODE_B:
-                transformed_frame[:, :, 2] = frame[:, :]
-            elif self.__video_color_mode == VideoColorMode.COLOR_MODE_BW:
-                transformed_frame[:, :, 0] = frame[:, :]
-                transformed_frame[:, :, 1] = frame[:, :]
-                transformed_frame[:, :, 2] = frame[:, :]
-            elif self.__video_color_mode == VideoColorMode.COLOR_MODE_INVERT_COLOR:
-                transformed_frame[:, :, :] = 255 - frame
-            elif self.__video_color_mode == VideoColorMode.COLOR_MODE_INVERT_BW:
-                transformed_frame[:, :, 0] = 255 - frame[:, :]
-                transformed_frame[:, :, 1] = 255 - frame[:, :]
-                transformed_frame[:, :, 2] = 255 - frame[:, :]
+            if color_mode == VideoColorMode.COLOR_MODE_COLOR:
+                np.copyto(transformed_frame, frame)
+            elif color_mode == VideoColorMode.COLOR_MODE_R:
+                transformed_frame[:, :, 0] = frame
+                transformed_frame[:, :, 1:] = 0
+            elif color_mode == VideoColorMode.COLOR_MODE_G:
+                transformed_frame[:, :, 0] = 0
+                transformed_frame[:, :, 1] = frame
+                transformed_frame[:, :, 2] = 0
+            elif color_mode == VideoColorMode.COLOR_MODE_B:
+                transformed_frame[:, :, :2] = 0
+                transformed_frame[:, :, 2] = frame
+            elif color_mode == VideoColorMode.COLOR_MODE_BW:
+                transformed_frame[:, :, 0] = frame
+                transformed_frame[:, :, 1] = frame
+                transformed_frame[:, :, 2] = frame
+            elif color_mode == VideoColorMode.COLOR_MODE_INVERT_COLOR:
+                np.subtract(255, frame, out=transformed_frame)
+            elif color_mode == VideoColorMode.COLOR_MODE_INVERT_BW:
+                inv = 255 - frame
+                transformed_frame[:, :, 0] = inv
+                transformed_frame[:, :, 1] = inv
+                transformed_frame[:, :, 2] = inv
             else:
-                raise Exception(f'Unexpected color mode: {self.__video_color_mode}.')
+                raise Exception(f'Unexpected color mode: {color_mode}.')
 
-        flips = ()
-        if Config.get('leds.flip_y'):
-            flips += (0,)
-        if Config.get('leds.flip_x'):
-            flips += (1,)
-        if flips:
-            transformed_frame = np.flip(transformed_frame, flips)
+        if self.__flips:
+            transformed_frame = np.flip(transformed_frame, self.__flips)
 
         # Apply brightness via native driver API
         brightness = self.__get_brightness()
