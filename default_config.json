@@ -638,6 +638,18 @@
                 "tick_sleep": 0.03,
             },
 
+            "pen_plotter": {
+
+                // Optional, float, default: 1.0. Multiplier for pen carriage speed.
+                "plot_speed": 1.0,
+
+                // Optional, float, default: 5.0. Seconds to hold completed print before feeding a new sheet.
+                "hold_duration": 5.0,
+
+                // Optional, float, default: 0.033. How long to sleep between ticks, in seconds.
+                "tick_sleep": 0.033,
+            },
+
             "pendulumwaves": {
     
                 // Optional, integer, default: 0. Number of pendulums (0 = auto based on width).
