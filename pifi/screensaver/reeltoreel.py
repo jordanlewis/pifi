@@ -232,6 +232,8 @@ class ReelToReel(Screensaver):
         self.__peak_r: float = 0.0
         self.__peak_hold_l: float = 0.0
         self.__peak_hold_r: float = 0.0
+        self.__volume_scale: float = 1.0
+        self.__vu_sonos_synced: bool = False
 
         # Background Sonos polling thread & synchronized state.
         self.__stop_event: threading.Event = threading.Event()
@@ -243,6 +245,8 @@ class ReelToReel(Screensaver):
         self.__sonos_position_s: float = 0.0
         self.__sonos_duration_s: float = 0.0
         self.__sonos_track_key: tuple[str, str] = ('', '')
+        self.__sonos_volume: float = 0.7
+        self.__sonos_muted: bool = False
         self.__sonos_poll_mono: float = 0.0
 
         self.__was_sonos_connected: bool = False
@@ -281,6 +285,8 @@ class ReelToReel(Screensaver):
         self.__peak_r = 0.0
         self.__peak_hold_l = 0.0
         self.__peak_hold_r = 0.0
+        self.__volume_scale = 1.0
+        self.__vu_sonos_synced = False
 
         with self.__state_lock:
             self.__sonos_connected = False
@@ -288,6 +294,8 @@ class ReelToReel(Screensaver):
             self.__sonos_position_s = 0.0
             self.__sonos_duration_s = 0.0
             self.__sonos_track_key = ('', '')
+            self.__sonos_volume = 0.7
+            self.__sonos_muted = False
             self.__sonos_poll_mono = 0.0
         self.__was_sonos_connected = False
         self.__last_sonos_track_key = None
@@ -463,6 +471,8 @@ class ReelToReel(Screensaver):
                 if speaker is None:
                     with self.__state_lock:
                         self.__sonos_connected = False
+                        self.__sonos_volume = 0.7
+                        self.__sonos_muted = False
                     retry_wait = min(15.0, max(5.0, self.__update_interval * 5.0))
                     self.__stop_event.wait(retry_wait)
                     continue
@@ -472,24 +482,7 @@ class ReelToReel(Screensaver):
                 break
 
             try:
-                transport = speaker.get_current_transport_info()
-                track = speaker.get_current_track_info()
-
-                state = str((transport or {}).get('current_transport_state', '') or '')
-                title = str((track or {}).get('title', '') or '')
-                uri = str((track or {}).get('uri', '') or '')
-                pos_s = self.__parse_time(str((track or {}).get('position', '') or ''))
-                dur_s = self.__parse_time(str((track or {}).get('duration', '') or ''))
-                now_mono = time.monotonic()
-
-                with self.__state_lock:
-                    self.__sonos_connected = True
-                    self.__sonos_state = state
-                    self.__sonos_position_s = pos_s
-                    self.__sonos_duration_s = dur_s
-                    self.__sonos_track_key = (title, uri)
-                    self.__sonos_poll_mono = now_mono
-
+                self.__poll_sonos(speaker)
                 consecutive_errors = 0
             except Exception as exc:
                 consecutive_errors += 1
@@ -498,8 +491,50 @@ class ReelToReel(Screensaver):
                     speaker = None
                     with self.__state_lock:
                         self.__sonos_connected = False
+                        self.__sonos_volume = 0.7
+                        self.__sonos_muted = False
 
             self.__stop_event.wait(self.__update_interval)
+
+    def __poll_sonos(self, speaker: Any) -> None:
+        """Poll transport, track, volume, and mute from a Sonos speaker."""
+        transport = speaker.get_current_transport_info()
+        track = speaker.get_current_track_info()
+
+        state = str((transport or {}).get('current_transport_state', '') or '')
+        title = str((track or {}).get('title', '') or '')
+        uri = str((track or {}).get('uri', '') or '')
+        pos_s = self.__parse_time(str((track or {}).get('position', '') or ''))
+        dur_s = self.__parse_time(str((track or {}).get('duration', '') or ''))
+
+        with self.__state_lock:
+            volume = self.__sonos_volume
+            muted = self.__sonos_muted
+
+        try:
+            raw_vol = speaker.volume
+            if raw_vol is not None:
+                volume = max(0, min(100, int(raw_vol))) / 100.0
+        except Exception as exc:
+            self._logger.debug(f"Sonos volume poll error: {exc}")
+
+        try:
+            raw_mute = speaker.mute
+            if raw_mute is not None:
+                muted = bool(raw_mute)
+        except Exception as exc:
+            self._logger.debug(f"Sonos mute poll error: {exc}")
+
+        now_mono = time.monotonic()
+        with self.__state_lock:
+            self.__sonos_connected = True
+            self.__sonos_state = state
+            self.__sonos_position_s = pos_s
+            self.__sonos_duration_s = dur_s
+            self.__sonos_track_key = (title, uri)
+            self.__sonos_volume = volume
+            self.__sonos_muted = muted
+            self.__sonos_poll_mono = now_mono
 
     def __discover_speaker(self) -> Any:
         """Discover a Sonos speaker using SonosKaraoke priority order.
@@ -739,9 +774,36 @@ class ReelToReel(Screensaver):
         return (r_l, r_r)
 
     def __update_vu_meters(self, dt: float) -> None:
-        if self.__mode == 'play' and self.__velocity > 0.12:
+        with self.__state_lock:
+            connected = self.__sonos_connected
+            sonos_volume = self.__sonos_volume
+            sonos_muted = self.__sonos_muted
+
+        if connected:
+            is_silenced = sonos_muted or sonos_volume <= 0.0
+            if is_silenced:
+                target_vol_scale = 0.0
+            else:
+                vol = max(0.0, min(1.0, sonos_volume))
+                target_vol_scale = 0.15 + 0.85 * (vol ** 0.7)
+
+            if not self.__vu_sonos_synced:
+                self.__volume_scale = target_vol_scale
+                self.__vu_sonos_synced = True
+            else:
+                vol_slew = 1.0 - math.exp(-dt / 0.14)
+                self.__volume_scale += (target_vol_scale - self.__volume_scale) * vol_slew
+                if target_vol_scale == 0.0 and self.__volume_scale < 0.002:
+                    self.__volume_scale = 0.0
+        else:
+            self.__vu_sonos_synced = False
+            is_silenced = False
+            vol_slew = 1.0 - math.exp(-dt / 0.14)
+            self.__volume_scale += (1.0 - self.__volume_scale) * vol_slew
+
+        if self.__mode == 'play' and self.__velocity > 0.12 and not is_silenced:
             t = self.__sim_time
-            drive = min(1.0, self.__velocity)
+            drive = min(1.0, self.__velocity) * self.__volume_scale
 
             # Organic multi-harmonic musical envelope: phrase swell + beat groove
             # + snare/hi-hat accents + slight L/R stereo independence.
