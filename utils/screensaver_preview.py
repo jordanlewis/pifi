@@ -7,6 +7,8 @@ import sys
 import time
 import traceback
 
+import numpy as np
+
 # Add project root to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -54,12 +56,18 @@ class TerminalFramePlayer(FramePlayerBase):
         self.width = width
         self.height = height
         self.scale = scale
+        self._blocks = self.HALF_BLOCK * scale
+        self._black_row = b'\x00' * (width * 3)
         self._frame_count = 0
         self._start_time = time.time()
         self._current_frame = None
+        self._prev_rendered = None
+        self._odd_height = (height % 2) == 1
+        self._status_row = (height + 1) // 2 + 1
 
     def __enter__(self):
         # Hide cursor and clear screen
+        self._prev_rendered = None
         sys.stdout.write('\033[?25l')  # Hide cursor
         sys.stdout.write('\033[2J')     # Clear screen
         sys.stdout.flush()
@@ -91,43 +99,121 @@ class TerminalFramePlayer(FramePlayerBase):
 
     def clear_screen(self):
         """Clear the terminal."""
+        self._prev_rendered = None
         sys.stdout.write('\033[2J')
         sys.stdout.flush()
 
     def _render_frame(self, frame):
-        """Render frame using ANSI 24-bit color codes."""
-        output = []
+        """Render frame using ANSI 24-bit color codes with diff-skipping and color elision."""
+        h = self.height
+        w = self.width
+        scale = self.scale
+        blocks = self._blocks
+        frame_u8 = np.ascontiguousarray(frame, dtype=np.uint8)
+        prev = self._prev_rendered
 
-        # Move cursor to home position
-        output.append('\033[H')
+        # Compute per-cell dirty mask (each terminal row covers 2 pixel rows)
+        dirty = None
+        if prev is not None and prev.shape == frame_u8.shape:
+            diff = np.any(frame_u8 != prev, axis=2)
+            if self._odd_height:
+                dirty = np.empty(((h + 1) // 2, w), dtype=bool)
+                dirty[:-1] = diff[0:h - 1:2] | diff[1:h:2]
+                dirty[-1] = diff[-1]
+            else:
+                dirty = diff[0::2] | diff[1::2]
+            # If almost everything changed, a contiguous full redraw emits fewer cursor moves
+            if int(dirty.sum()) > (dirty.size * 3) // 4:
+                dirty = None
 
-        # Process 2 rows at a time (top and bottom pixel per character)
-        for y in range(0, self.height, 2):
-            row_chars = []
-            for x in range(self.width):
-                # Top pixel (foreground)
-                r1, g1, b1 = int(frame[y, x, 0]), int(frame[y, x, 1]), int(frame[y, x, 2])
+        raw = frame_u8.tobytes()
+        row_bytes = w * 3
+        black_row = self._black_row
+        out = []
+        append = out.append
 
-                # Bottom pixel (background) - check bounds
-                if y + 1 < self.height:
-                    r2, g2, b2 = int(frame[y+1, x, 0]), int(frame[y+1, x, 1]), int(frame[y+1, x, 2])
+        if dirty is None:
+            append('\033[H')
+            for y in range(0, h, 2):
+                t_off = y * row_bytes
+                top = raw[t_off:t_off + row_bytes]
+                if y + 1 < h:
+                    b_off = t_off + row_bytes
+                    bot = raw[b_off:b_off + row_bytes]
                 else:
-                    r2, g2, b2 = 0, 0, 0
+                    bot = black_row
+                prev_fg = None
+                prev_bg = None
+                for off in range(0, row_bytes, 3):
+                    r1 = top[off]; g1 = top[off + 1]; b1 = top[off + 2]
+                    r2 = bot[off]; g2 = bot[off + 1]; b2 = bot[off + 2]
+                    fg = (r1 << 16) | (g1 << 8) | b1
+                    bg = (r2 << 16) | (g2 << 8) | b2
+                    if fg != prev_fg:
+                        if bg != prev_bg:
+                            append(f'\033[38;2;{r1};{g1};{b1};48;2;{r2};{g2};{b2}m{blocks}')
+                            prev_fg = fg
+                            prev_bg = bg
+                        else:
+                            append(f'\033[38;2;{r1};{g1};{b1}m{blocks}')
+                            prev_fg = fg
+                    elif bg != prev_bg:
+                        append(f'\033[48;2;{r2};{g2};{b2}m{blocks}')
+                        prev_bg = bg
+                    else:
+                        append(blocks)
+                append('\033[0m\n')
+        else:
+            prev_fg = None
+            prev_bg = None
+            num_cell_rows = dirty.shape[0]
+            for cy in range(num_cell_rows):
+                xs = dirty[cy].nonzero()[0].tolist()
+                if not xs:
+                    continue
+                y = cy * 2
+                t_off = y * row_bytes
+                top = raw[t_off:t_off + row_bytes]
+                if y + 1 < h:
+                    b_off = t_off + row_bytes
+                    bot = raw[b_off:b_off + row_bytes]
+                else:
+                    bot = black_row
+                term_row = cy + 1
+                expected_x = -1
+                for x in xs:
+                    if x != expected_x:
+                        append(f'\033[{term_row};{x * scale + 1}H')
+                    expected_x = x + 1
+                    off = x * 3
+                    r1 = top[off]; g1 = top[off + 1]; b1 = top[off + 2]
+                    r2 = bot[off]; g2 = bot[off + 1]; b2 = bot[off + 2]
+                    fg = (r1 << 16) | (g1 << 8) | b1
+                    bg = (r2 << 16) | (g2 << 8) | b2
+                    if fg != prev_fg:
+                        if bg != prev_bg:
+                            append(f'\033[38;2;{r1};{g1};{b1};48;2;{r2};{g2};{b2}m{blocks}')
+                            prev_fg = fg
+                            prev_bg = bg
+                        else:
+                            append(f'\033[38;2;{r1};{g1};{b1}m{blocks}')
+                            prev_fg = fg
+                    elif bg != prev_bg:
+                        append(f'\033[48;2;{r2};{g2};{b2}m{blocks}')
+                        prev_bg = bg
+                    else:
+                        append(blocks)
+            append(f'\033[0m\033[{self._status_row};1H')
 
-                # ANSI 24-bit color: \033[38;2;R;G;Bm for foreground, \033[48;2;R;G;Bm for background
-                char = f'\033[38;2;{r1};{g1};{b1}m\033[48;2;{r2};{g2};{b2}m{self.HALF_BLOCK * self.scale}'
-                row_chars.append(char)
-
-            # Reset colors at end of row and add newline
-            output.append(''.join(row_chars) + '\033[0m\n')
+        self._prev_rendered = frame_u8.copy()
 
         # Add FPS counter
         elapsed = time.time() - self._start_time
         if elapsed > 0:
             fps = self._frame_count / elapsed
-            output.append(f'\033[0mFrame: {self._frame_count} | FPS: {fps:.1f} | Press Ctrl+C to exit')
+            append(f'\033[0mFrame: {self._frame_count} | FPS: {fps:.1f} | Press Ctrl+C to exit\033[K')
 
-        sys.stdout.write(''.join(output))
+        sys.stdout.write(''.join(out))
         sys.stdout.flush()
 
 
