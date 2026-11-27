@@ -37,6 +37,7 @@ from pifi.screensaver.microrogue import MicroRogue
 from pifi.screensaver.reeltoreel import ReelToReel
 from pifi.screensaver.roadtrip import RoadTrip
 from pifi.screensaver.sandworld import SandWorld
+from pifi.screensaver.surfbreak import SurfBreak
 from pifi.screensaver.tinycity import TinyCity
 from pifi.screensaver.domainwarp import DomainWarp
 from pifi.screensaver.kaleidoscope import Kaleidoscope
@@ -131,6 +132,7 @@ class ScreensaverManager:
         ReelToReel,
         RoadTrip,
         SandWorld,
+        SurfBreak,
         TinyCity,
         NycSubway,
         Wfmu,

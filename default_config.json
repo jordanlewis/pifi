@@ -839,6 +839,39 @@
                 "tick_sleep": 0.03,
             },
 
+            "surf_break": {
+
+                // Optional, string, default: "44065". NOAA NDBC buoy ID for live swell & wind.
+                // Default 44065 is NY Harbor Entrance (15 NM SE of Breezy Point / Rockaway Beach).
+                "buoy_id": "44065",
+
+                // Optional, string, default: "8517137". NOAA CO-OPS tide station ID.
+                // Default 8517137 is Beach Channel, Rockaway, NY (harmonic station).
+                "tide_station_id": "8517137",
+
+                // Optional, float, default: 40.583. Beach latitude (Rockaway Beach, NY).
+                "latitude": 40.583,
+
+                // Optional, float, default: -73.816. Beach longitude (Rockaway Beach, NY).
+                "longitude": -73.816,
+
+                // Optional, float, default: 340.0. Compass direction (degrees) of ideal offshore wind.
+                "offshore_wind_deg": 340.0,
+
+                // Optional, boolean, default: true. Fetch live NOAA buoy & tide data in background.
+                "live_data": true,
+
+                // Optional, boolean, default: true. Match sky lighting to real local sun/moon position.
+                // Set false to smoothly cycle dawn, day, sunset, and moonlit night.
+                "live_sky": true,
+
+                // Optional, integer, default: 900. Seconds between NOAA data refreshes.
+                "update_interval": 900,
+
+                // Optional, float, default: 0.033. How long to sleep between ticks, in seconds.
+                "tick_sleep": 0.033,
+            },
+
             "test_print": {},
 
             "tiny_city": {
