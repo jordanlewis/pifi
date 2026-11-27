@@ -707,6 +707,15 @@
                 "tick_sleep": 0.033,
             },
 
+            "sand_world": {
+
+                // Optional, float, default: 1.0. Multiplier for how often elemental events trigger.
+                "event_rate": 1.0,
+
+                // Optional, float, default: 0.033. How long to sleep between ticks, in seconds.
+                "tick_sleep": 0.033,
+            },
+
             "self_healing_squares": {
 
                 // Optional, float, default: 0.03. Tick sleep time.

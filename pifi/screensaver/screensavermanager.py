@@ -35,6 +35,7 @@ from pifi.screensaver.bonsai import Bonsai
 from pifi.screensaver.deepdive import DeepDive
 from pifi.screensaver.microrogue import MicroRogue
 from pifi.screensaver.roadtrip import RoadTrip
+from pifi.screensaver.sandworld import SandWorld
 from pifi.screensaver.tinycity import TinyCity
 from pifi.screensaver.domainwarp import DomainWarp
 from pifi.screensaver.kaleidoscope import Kaleidoscope
@@ -127,6 +128,7 @@ class ScreensaverManager:
         DeepDive,
         MicroRogue,
         RoadTrip,
+        SandWorld,
         TinyCity,
         NycSubway,
         Wfmu,
