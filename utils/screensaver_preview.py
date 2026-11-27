@@ -268,7 +268,7 @@ def parse_config_options(config_args):
     return config_overrides
 
 
-def setup_mock_config(width, height, config_overrides=None):
+def setup_mock_config(width, height, config_overrides=None, log_level='quiet'):
     """Set up a mock configuration for testing."""
     # Load actual config files using existing Config class
     # This reads and merges default_config.json and config.json
@@ -285,9 +285,10 @@ def setup_mock_config(width, height, config_overrides=None):
         print("", file=sys.stderr)
         sys.exit(1)
 
-    # Override LED configuration for terminal preview
-    Config.set('log_level', 'debug')
-    Logger.set_level('debug')
+    # Override LED configuration for terminal preview.
+    # Default to quiet logging so stdout logs never overwrite the ANSI frame canvas.
+    Config.set('log_level', log_level)
+    Logger.set_level(log_level)
     Config.set('leds.driver', 'terminal')
     Config.set('leds.display_width', width)
     Config.set('leds.display_height', height)
@@ -299,6 +300,8 @@ def setup_mock_config(width, height, config_overrides=None):
     if config_overrides:
         for key, value in config_overrides.items():
             Config.set(key, value)
+            if key == 'log_level':
+                Logger.set_level(value)
 
 
 def get_screensaver(name, frame_player):
@@ -418,6 +421,13 @@ Config values are auto-detected as int, float, bool, or string.
         help='Set arbitrary config option using dot notation (can be used multiple times). Example: --config melting_clock.timezone=America/New_York'
     )
 
+    parser.add_argument(
+        '--log-level',
+        choices=list(Logger.STR_TO_LEVEL.keys()),
+        default='quiet',
+        help='Logger verbosity during preview (default: quiet so logs do not overwrite the ANSI canvas)'
+    )
+
     args = parser.parse_args()
 
     if args.list:
@@ -428,7 +438,7 @@ Config values are auto-detected as int, float, bool, or string.
     config_overrides = parse_config_options(args.config)
 
     # Set up mock config
-    setup_mock_config(args.width, args.height, config_overrides)
+    setup_mock_config(args.width, args.height, config_overrides, log_level=args.log_level)
 
     # Apply duration as screensaver timeout if set
     if args.duration is not None:
