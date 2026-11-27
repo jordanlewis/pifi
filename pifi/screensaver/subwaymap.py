@@ -129,6 +129,66 @@ BRIDGE_TOWER_COLOR = np.array([86.0, 98.0, 118.0], dtype=np.float32)
 # Routes whose official MTA circular bullets use dark glyphs on bright fills
 DARK_TEXT_ROUTES: frozenset[str] = frozenset({'N', 'Q', 'R', 'W', 'G'})
 
+# Crisp 5x5 symmetric Vignelli directional arrow glyphs for 3P Follow-Cam bound-for headings
+DIR_ARROW_GLYPHS: dict[str, list[list[int]]] = {
+    '^': [
+        [0, 0, 1, 0, 0],
+        [0, 1, 1, 1, 0],
+        [1, 0, 1, 0, 1],
+        [0, 0, 1, 0, 0],
+        [0, 0, 1, 0, 0],
+    ],
+    'v': [
+        [0, 0, 1, 0, 0],
+        [0, 0, 1, 0, 0],
+        [1, 0, 1, 0, 1],
+        [0, 1, 1, 1, 0],
+        [0, 0, 1, 0, 0],
+    ],
+    '>': [
+        [0, 0, 1, 0, 0],
+        [0, 0, 0, 1, 0],
+        [1, 1, 1, 1, 1],
+        [0, 0, 0, 1, 0],
+        [0, 0, 1, 0, 0],
+    ],
+    '<': [
+        [0, 0, 1, 0, 0],
+        [0, 1, 0, 0, 0],
+        [1, 1, 1, 1, 1],
+        [0, 1, 0, 0, 0],
+        [0, 0, 1, 0, 0],
+    ],
+}
+
+# Authentic bound-for direction arrow + terminus for each route: (dir=-1, dir=+1)
+ROUTE_HEADSIGNS: dict[str, tuple[str, str]] = {
+    '1': ('^242 ST', 'vSO FERRY'),
+    '2': ('^WAKEFIELD', 'vFLATBUSH'),
+    '3': ('^148 ST', 'vNEW LOTS'),
+    '4': ('^WOODLAWN', 'vUTICA AV'),
+    '5': ('^DYRE AV', 'vFLATBUSH'),
+    '6': ('^PELHAM BY', 'vBK BRIDGE'),
+    'A': ('^207 ST', 'vLEFFERTS'),
+    'C': ('^168 ST', 'vEUCLID AV'),
+    'E': ('vWTC', '>JAMAICA'),
+    'B': ('^145 ST', 'vBRIGHTON'),
+    'D': ('^NORWOOD', 'vCONEY ISL'),
+    'F': ('>JAMAICA', 'vCONEY ISL'),
+    'M': ('^FORST HLS', '>MID VIL'),
+    'N': ('^ASTORIA', 'vCONEY ISL'),
+    'Q': ('^96 ST', 'vCONEY ISL'),
+    'R': ('>FORST HLS', 'vBAY RIDGE'),
+    'W': ('^ASTORIA', 'vWHITEHALL'),
+    'G': ('^COURT SQ', 'vCHURCH AV'),
+    'L': ('<8 AV', '>CANARSIE'),
+    '7': ('<HUDSON YD', '>FLUSHING'),
+    'J': ('vBROAD ST', '>JAMAICA'),
+    'Z': ('vBROAD ST', '>JAMAICA'),
+    'FS': ('^FRANKLIN', 'vPRSPCT PK'),
+    'GS': ('<TIMES SQ', '>GRND CTRL'),
+}
+
 # Iconic NYC bridge spans across the East River (x0, y0, x1, y1) — strict octilinear!
 # Drawn over water & beneath track lines so trains visibly cross bridges vs tunnels.
 BRIDGE_SEGMENTS: tuple[tuple[float, float, float, float], ...] = (
@@ -1487,10 +1547,11 @@ class SubwayMap(Screensaver):
         self._spotlighted_stops: dict[str, float] = {}   # stop_id -> sim_time last spotlighted
         self._arrival_ripples: list[ArrivalRipple] = []
         self._arrival_rippled_target: str = ''
-        self._director_phase: int = 0  # rotates: 0=follow, 1=curated, 2=arrival, 3=curated
+        self._director_phase: int = 0  # rotates: 0=follow, 1=arrival
         self._follow_stop_label: str = ''
         self._follow_last_stop_id: str = ''
         self._follow_lock_t: float = 0.0
+        self._tag_place_top: bool = False
 
         # Background MTA GTFS-RT fetcher state
         self._stop_event = threading.Event()
@@ -1543,6 +1604,7 @@ class SubwayMap(Screensaver):
         self._follow_stop_label = ''
         self._follow_last_stop_id = ''
         self._follow_lock_t = 0.0
+        self._tag_place_top = False
 
         # Open with wide NYC establishing shot (unless home_only=True) -> first dive is Prospect Heights!
         start_vista = VISTA_HOME if self._home_only else VISTA_OVERVIEW
@@ -1957,6 +2019,20 @@ class SubwayMap(Screensaver):
             ov_y = wy + 32.0
         return ov_x, ov_y
 
+    def _enter_acquire_mode(self, target: CameraVista) -> None:
+        """Start target lock-on at current overview and pick a stable HUD corner."""
+        self._cam_mode = 'acquire'
+        self._mode_start_t = self._sim_time
+        self._label_start_t = self._sim_time
+        self._follow_lock_t = self._sim_time
+        self._follow_stop_label = ''
+        self._follow_last_stop_id = ''
+        # Decide corner ONCE at acquire start so the label never jumps mid-dive!
+        twx, twy = self._get_target_world_pos(target)
+        eff_zoom = OVERVIEW_ZOOM * self._zoom_scale
+        tsx, tsy = self._world_to_screen(twx, twy, self._cam_x, self._cam_y, eff_zoom)
+        self._tag_place_top = bool(tsy >= (self._height - 11) and tsx <= 46)
+
     def _update_camera(self) -> None:
         if self._home_only:
             self._cam_mode = 'closeup'
@@ -1980,9 +2056,7 @@ class SubwayMap(Screensaver):
                 pan_dist = math.hypot(pan_x - self._cam_x, pan_y - self._cam_y)
                 if pan_dist < 14.0:
                     # Target is already cleanly framed in our current overview — lock straight on!
-                    self._cam_mode = 'acquire'
-                    self._mode_start_t = self._sim_time
-                    self._label_start_t = self._sim_time
+                    self._enter_acquire_mode(target)
                 else:
                     # Slowly pan at high overview altitude until the next POI glides into view!
                     pan_dur = max(OVERVIEW_PAN_MIN_SEC, min(OVERVIEW_PAN_MAX_SEC, pan_dist / 14.0))
@@ -2018,16 +2092,11 @@ class SubwayMap(Screensaver):
                 self._cam_y = y1
                 self._cam_zoom = OVERVIEW_ZOOM
                 self._in_transition = False
-                self._cam_mode = 'acquire'
-                self._mode_start_t = self._sim_time
-                self._label_start_t = self._sim_time
-                # Refresh follow stop label right as lock-on begins
-                if self._pending_vista is not None and self._pending_vista.follow_train:
-                    followed = self._find_train(self._pending_vista.target_train_id)
-                    if followed is not None:
-                        sid = followed.next_stop_id or followed.current_stop_id
-                        if sid and sid in STOP_NAMES:
-                            self._follow_stop_label = STOP_NAMES[sid]
+                if self._pending_vista is not None:
+                    self._enter_acquire_mode(self._pending_vista)
+                else:
+                    self._cam_mode = 'overview'
+                    self._mode_start_t = self._sim_time
 
         elif self._cam_mode == 'acquire':
             self._in_transition = False
@@ -2045,9 +2114,6 @@ class SubwayMap(Screensaver):
                     self._mode_start_t = self._sim_time
                     self._pending_vista = None
                     return
-                sid = followed.next_stop_id or followed.current_stop_id
-                if sid and sid in STOP_NAMES:
-                    self._follow_stop_label = STOP_NAMES[sid]
             if (self._sim_time - self._mode_start_t) >= ACQUIRE_DURATION:
                 self._start_transition(target, 'dive_in', TRANSITION_DURATION)
 
@@ -2085,18 +2151,14 @@ class SubwayMap(Screensaver):
                 if self._cam_mode == 'dive_in':
                     self._cam_mode = 'closeup'
                     self._pending_vista = None
-                    self._label_start_t = self._sim_time
-                    self._follow_lock_t = self._sim_time
+                    # Keep _label_start_t & _follow_lock_t continuous from acquire -> dive_in -> closeup!
                     self._follow_last_stop_id = ''
                     self._follow_stop_label = ''
                     self._last_target_pos = (x1, y1)
                     if self._current_vista.follow_train:
                         followed = self._find_train(self._current_vista.target_train_id)
-                        if followed is not None:
-                            sid = followed.next_stop_id or followed.current_stop_id
-                            if sid and sid in STOP_NAMES:
-                                self._follow_last_stop_id = sid
-                                self._follow_stop_label = STOP_NAMES[sid]
+                        if followed is not None and followed.dwelling and followed.current_stop_id:
+                            self._follow_last_stop_id = followed.current_stop_id
                     elif self._current_vista.target_stop_id:
                         for t in self._trains:
                             if t.train_id == self._current_vista.target_train_id and t.dwelling:
@@ -2131,11 +2193,12 @@ class SubwayMap(Screensaver):
                 self._cam_zoom = self._current_vista.zoom
                 self._last_target_pos = (followed.wx, followed.wy)
 
-                sid = followed.current_stop_id if followed.dwelling else (followed.next_stop_id or followed.current_stop_id)
-                if sid and sid in STOP_NAMES and sid != self._follow_last_stop_id:
-                    self._follow_last_stop_id = sid
-                    self._follow_stop_label = STOP_NAMES[sid]
-                    self._label_start_t = self._sim_time
+                # When the followed train actually reaches a new station, briefly show that stop name
+                if followed.dwelling and followed.current_stop_id in STOP_NAMES:
+                    if followed.current_stop_id != self._follow_last_stop_id:
+                        self._follow_last_stop_id = followed.current_stop_id
+                        self._follow_stop_label = STOP_NAMES[followed.current_stop_id]
+                        self._label_start_t = self._sim_time
             elif self._current_vista.target_stop_id:
                 target_dwell = min(self._dwell_duration, 9.5)
 
@@ -2184,11 +2247,11 @@ class SubwayMap(Screensaver):
         weights = [w for w, _ in candidates]
         chosen = self._rng.choices([t for _, t in candidates], weights=weights, k=1)[0]
         self._spotlighted_trains[chosen.train_id] = self._sim_time
-        sid = chosen.next_stop_id or chosen.current_stop_id
-        stop_label = STOP_NAMES.get(sid, '')
+        neg_head, pos_head = ROUTE_HEADSIGNS.get(chosen.route, ('^UPTOWN', 'vDOWNTOWN'))
+        headsign = pos_head if chosen.direction >= 0 else neg_head
         return CameraVista(
             key=f'follow_{chosen.train_id}',
-            label=stop_label,
+            label=headsign,
             cx=chosen.wx + chosen.ux * 4.5,
             cy=chosen.wy + chosen.uy * 2.5,
             zoom=1.00,
@@ -2294,11 +2357,13 @@ class SubwayMap(Screensaver):
             self._pending_vista = acquire_vista
             self._mode_start_t = self._sim_time - 0.85
             self._label_start_t = self._sim_time - 0.85
-            self._follow_stop_label = acquire_vista.label if acquire_vista.follow_train else ''
+            self._follow_lock_t = self._sim_time - 0.85
+            self._follow_stop_label = ''
+            twx, twy = self._get_target_world_pos(acquire_vista)
+            tsx, tsy = self._world_to_screen(twx, twy, cx, cy, zoom * self._zoom_scale)
+            self._tag_place_top = bool(tsy >= (self._height - 11) and tsx <= 46)
         else:
-            self._cam_mode = 'dive_in' if in_transition else 'closeup'
-            self._pending_vista = None
-            self._current_vista = CameraVista(
+            preview_vista = CameraVista(
                 key='preview',
                 label=label,
                 cx=cx,
@@ -2308,10 +2373,15 @@ class SubwayMap(Screensaver):
                 target_train_id=target_train_id,
                 follow_train=follow_train,
             )
+            self._cam_mode = 'dive_in' if in_transition else 'closeup'
+            self._pending_vista = None
+            self._current_vista = preview_vista
+            self._trans_to = preview_vista
             self._mode_start_t = self._sim_time
             self._follow_lock_t = self._sim_time - 1.0
-            self._follow_stop_label = label if follow_train else ''
+            self._follow_stop_label = ''
             self._label_start_t = self._sim_time - 0.8 if label else -99.0
+            self._tag_place_top = False
         self._cached_map_key = None
 
     # ------------------------------------------------------------------
@@ -2585,8 +2655,8 @@ class SubwayMap(Screensaver):
         if self._cam_mode in ('acquire', 'dive_in'):
             self._draw_target_reticle(buf, render_cx, render_cy, eff_zoom)
 
-        # Vignelli circular MTA bullet + quiet station/location tag (skipped on < 48w)
-        if self._show_labels and self._width >= 48 and self._cam_mode in ('overview', 'acquire', 'closeup'):
+        # Vignelli circular MTA bullet + quiet station/headsign tag (continuous across dive_in!)
+        if self._show_labels and self._width >= 48 and self._cam_mode in ('overview', 'acquire', 'dive_in', 'closeup'):
             self._draw_location_tag(buf)
 
         return np.clip(buf, 0.0, 255.0).astype(np.uint8)
@@ -2825,7 +2895,17 @@ class SubwayMap(Screensaver):
                     buf[py, px] = buf[py, px] * (1.0 - alpha) + fill_col * alpha
 
         glyph = 'S' if route in ('FS', 'GS') else route[0]
-        pattern = FONT_3X5.get(glyph.upper())
+        if glyph.upper() == 'Q':
+            # Distinct Q with lower-right tail so yellow (Q) bullet doesn't read like 0
+            pattern: list[list[int]] | None = [
+                [1, 1, 1],
+                [1, 0, 1],
+                [1, 0, 1],
+                [1, 1, 1],
+                [0, 0, 1],
+            ]
+        else:
+            pattern = FONT_3X5.get(glyph.upper())
         if pattern is not None:
             for dy, row in enumerate(pattern):
                 py = y0 + 1 + dy
@@ -2838,18 +2918,21 @@ class SubwayMap(Screensaver):
                             buf[py, px] = buf[py, px] * (1.0 - alpha) + glyph_col * alpha
 
     def _draw_location_tag(self, buf: NDArray[np.float32]) -> None:
-        """Draw circular MTA bullet (when acquiring/riding/arriving) + quiet fading label."""
+        """Draw circular MTA bullet + continuous label across acquire -> dive_in -> closeup."""
         w, h = self._width, self._height
 
-        if self._cam_mode == 'acquire' and self._pending_vista is not None:
-            # Show the upcoming target's circular MTA bullet + name right on the wide map!
-            vista = self._pending_vista
+        if self._cam_mode in ('acquire', 'dive_in'):
+            # Stay seamlessly posted from target lock all the way through the telephoto dive-in!
+            vista = self._pending_vista if self._cam_mode == 'acquire' else self._trans_to
+            if vista is None:
+                return
             has_bullet = bool(vista.accent_route and vista.accent_route in ROUTE_COLORS)
-            age = self._sim_time - self._mode_start_t
+            age = self._sim_time - self._label_start_t
             fade = min(1.0, max(0.0, age / 0.35))
             bullet_alpha = fade if has_bullet else 0.0
-            label = (self._follow_stop_label or vista.label) if vista.follow_train else vista.label
+            label = vista.label
             text_alpha = fade if label else 0.0
+            place_top = self._tag_place_top
         elif self._cam_mode == 'overview':
             # Brief 'NYC LIVE' tag only on initial launch establishing shot
             vista = self._current_vista
@@ -2866,63 +2949,62 @@ class SubwayMap(Screensaver):
                 fade = max(0.0, 1.0 - (age - 2.3) / 0.7)
             bullet_alpha = 0.0
             text_alpha = fade if label else 0.0
-        else:
+            place_top = False
+        else:  # 'closeup'
             vista = self._current_vista
             has_bullet = bool(vista.accent_route and vista.accent_route in ROUTE_COLORS)
+            place_top = self._tag_place_top
 
             if vista.follow_train:
-                # In 3P Follow-Cam: keep the circular MTA bullet steadily visible in bottom-left!
+                # In 3P Follow-Cam: keep the circular MTA bullet steadily visible!
                 lock_age = self._sim_time - self._follow_lock_t
-                bullet_alpha = min(1.0, max(0.0, lock_age / 0.45))
-                label = self._follow_stop_label or vista.label
-                label_age = self._sim_time - self._label_start_t
-                if label and 0.0 <= label_age <= 5.0:
-                    if label_age < 0.35:
-                        text_alpha = label_age / 0.35
-                    elif label_age < 4.2:
+                bullet_alpha = min(1.0, max(0.0, lock_age / 0.40))
+                # Show bound-for headsign continuously from acquire -> dive -> first ~2.8s of closeup,
+                # or briefly show newly reached stop name when the train docks!
+                if self._follow_stop_label:
+                    label = self._follow_stop_label
+                    label_age = self._sim_time - self._label_start_t
+                    hold_end = 3.2
+                else:
+                    label = vista.label
+                    label_age = self._sim_time - self._mode_start_t  # time since dive landed
+                    hold_end = 2.8
+                if label and 0.0 <= label_age <= (hold_end + 0.8):
+                    if label_age < 0.30 and self._follow_stop_label:
+                        text_alpha = label_age / 0.30
+                    elif label_age < hold_end:
                         text_alpha = 1.0
                     else:
-                        text_alpha = max(0.0, 1.0 - (label_age - 4.2) / 0.8)
+                        text_alpha = max(0.0, 1.0 - (label_age - hold_end) / 0.8)
                 else:
                     text_alpha = 0.0
             else:
+                # Station arrival or PROSPECT home: stay posted smoothly for ~2.8s after dive lands, then fade!
                 label = vista.label
-                age = self._sim_time - self._label_start_t
-                if age < 0.0 or age > 4.4:
+                land_age = self._sim_time - self._mode_start_t
+                if land_age < 0.0 or land_age > 3.6:
                     return
-                if age < 0.4:
-                    fade = age / 0.4
-                elif age < 3.7:
+                if land_age < 2.8:
                     fade = 1.0
                 else:
-                    fade = max(0.0, 1.0 - (age - 3.7) / 0.7)
+                    fade = max(0.0, 1.0 - (land_age - 2.8) / 0.8)
                 bullet_alpha = fade if has_bullet else 0.0
                 text_alpha = fade if label else 0.0
 
         if bullet_alpha <= 0.02 and text_alpha <= 0.02:
             return
 
-        # Auto-dodge top-left if an acquire reticle sits in the bottom-left HUD zone
-        place_top = False
-        if self._cam_mode == 'acquire' and self._pending_vista is not None:
-            twx, twy = self._get_target_world_pos(self._pending_vista)
-            eff_zoom = self._cam_zoom * self._zoom_scale
-            tsx, tsy = self._world_to_screen(twx, twy, self._cam_x, self._cam_y, eff_zoom)
-            if tsy >= (h - 11) and tsx <= 46:
-                place_top = True
-
         # 1) Draw iconic 7x7 circular MTA bullet at bottom-left (or top-left if dodging)
         if has_bullet and bullet_alpha > 0.02:
             bx0 = 1
             by0 = 1 if place_top else (h - 8)
             if by0 >= 0:
-                # Subtle 1px dark rim behind bullet for crisp separation over busy junctions
                 buf[max(0, by0 - 1) : min(h, by0 + 8), max(0, bx0 - 1) : min(w, bx0 + 8)] *= (
                     1.0 - 0.55 * bullet_alpha
                 )
                 self._draw_mta_bullet(buf, vista.accent_route, bx0, by0, bullet_alpha)
 
-        # 2) Draw quiet silver-white station or vista label right beside the bullet (or at x=2)
+        # 2) Draw directional arrow (for Follow-Cam bound-for headsigns) + crisp label
         if not label or text_alpha <= 0.02:
             return
 
@@ -2931,11 +3013,22 @@ class SubwayMap(Screensaver):
         if y0 < 1 or x0 >= w - 4:
             return
 
-        upper = label.upper()
-        max_chars = max(1, (w - x0 - 1) // 4)
-        if len(upper) > max_chars:
-            upper = upper[:max_chars].rstrip()
-        text_w = len(upper) * 4 - 1
+        # Preserve leading 5x5 directional arrow (including lowercase 'v'), uppercase all other letters
+        chars = [ch if (idx == 0 and ch in DIR_ARROW_GLYPHS) else ch.upper() for idx, ch in enumerate(label)]
+        has_leading_arrow = bool(chars and chars[0] in DIR_ARROW_GLYPHS)
+        if has_leading_arrow:
+            max_rest = max(0, (w - (x0 + 7)) // 4)
+            chars = chars[: 1 + max_rest]
+            while len(chars) > 1 and chars[-1] == ' ':
+                chars.pop()
+            text_w = 5 if len(chars) == 1 else (7 + (len(chars) - 1) * 4 - 1)
+        else:
+            max_chars = max(1, (w - x0 - 1) // 4)
+            if len(chars) > max_chars:
+                chars = chars[:max_chars]
+                while chars and chars[-1] == ' ':
+                    chars.pop()
+            text_w = len(chars) * 4 - 1
 
         scrim_x0 = max(0, x0 - 1)
         scrim_y0 = max(0, y0 - 1)
@@ -2944,9 +3037,19 @@ class SubwayMap(Screensaver):
         buf[scrim_y0:scrim_y1, scrim_x0:scrim_x1] *= (1.0 - 0.72 * text_alpha)
 
         text_col = np.array([172.0, 176.0, 186.0], dtype=np.float32)
+        arrow_col = text_col
+        if has_bullet and vista.accent_route in ROUTE_COLORS:
+            ac = np.array(ROUTE_COLORS[vista.accent_route], dtype=np.float32)
+            arrow_col = ac * 0.72 + 255.0 * 0.28
+
         cursor = x0
-        for ch in upper:
-            pattern = FONT_3X5.get(ch)
+        for idx, ch in enumerate(chars):
+            if idx == 0 and ch in DIR_ARROW_GLYPHS:
+                pattern = DIR_ARROW_GLYPHS[ch]
+                col = arrow_col
+            else:
+                pattern = FONT_3X5.get(ch)
+                col = text_col
             if pattern is not None:
                 for dy, row in enumerate(pattern):
                     py = y0 + dy
@@ -2956,8 +3059,8 @@ class SubwayMap(Screensaver):
                         if bit:
                             px = cursor + dx
                             if 0 <= px < w:
-                                buf[py, px] = buf[py, px] * (1.0 - text_alpha) + text_col * text_alpha
-            cursor += 4
+                                buf[py, px] = buf[py, px] * (1.0 - text_alpha) + col * text_alpha
+            cursor += 7 if (idx == 0 and has_leading_arrow) else 4
 
     # ------------------------------------------------------------------
     # Screensaver Metadata
