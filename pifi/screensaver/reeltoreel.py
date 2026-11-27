@@ -1,9 +1,10 @@
 """
 Hi-Fi Reel to Reel Screensaver.
 
-Vintage brushed-aluminum NAB reel-to-reel tape deck synced to Sonos playback
-(via SoCo) with seamless standalone autonomous mode. Designed natively for
-64x32 RGB LED panels and scales cleanly to smaller displays such as 32x16.
+Dieter Rams / Braun / Teenage Engineering minimalist reel-to-reel tape deck
+synced to Sonos playback (via SoCo) with seamless standalone autonomous mode.
+Pure glowing geometry on a deep matte-black ground, crafted natively for
+64x32 RGB LED panels and scaled cleanly to smaller displays such as 32x16.
 """
 
 import math
@@ -30,48 +31,49 @@ _TWO_PI = 2.0 * math.pi
 _TWO_PI_OVER_3 = _TWO_PI / 3.0
 _PI_OVER_3 = math.pi / 3.0
 
-# RGB color palette tuned for a dark-diffused walnut-framed RGB LED matrix.
-_COL_CHASSIS = np.array([16.0, 18.0, 22.0], dtype=np.float32)
-_COL_CHASSIS_LOWER = np.array([21.0, 24.0, 30.0], dtype=np.float32)
-_COL_TRIM_HI = np.array([46.0, 50.0, 60.0], dtype=np.float32)
-_COL_TRIM_LO = np.array([26.0, 29.0, 36.0], dtype=np.float32)
-_COL_WELL = np.array([5.0, 6.0, 9.0], dtype=np.float32)
-_COL_WELL_SHADOW = np.array([3.0, 4.0, 6.0], dtype=np.float32)
-_COL_TAPE_RIBBON = np.array([122.0, 68.0, 34.0], dtype=np.float32)
-_COL_TAPE_GLINT = np.array([235.0, 174.0, 102.0], dtype=np.float32)
-_COL_VU_WELL = np.array([5.0, 6.0, 9.0], dtype=np.float32)
-_COL_VU_UNLIT = np.array([13.0, 15.0, 20.0], dtype=np.float32)
+# Braun / Dieter Rams / Teenage Engineering minimalist color palette
+# calibrated for a real walnut-framed RGB LED matrix (pure black ground).
+_COL_FLANGE = np.array([220.0, 218.0, 212.0], dtype=np.float32)
+_COL_SPOKE = np.array([212.0, 210.0, 204.0], dtype=np.float32)
+_COL_HUB = np.array([220.0, 218.0, 212.0], dtype=np.float32)
+_COL_GUIDE = np.array([220.0, 218.0, 212.0], dtype=np.float32)
+_COL_HEAD = np.array([216.0, 214.0, 208.0], dtype=np.float32)
 
-_COL_VU_GREEN_LO = np.array([18.0, 200.0, 86.0], dtype=np.float32)
-_COL_VU_GREEN_HI = np.array([54.0, 242.0, 118.0], dtype=np.float32)
-_COL_VU_AMBER = np.array([252.0, 168.0, 28.0], dtype=np.float32)
-_COL_VU_RED = np.array([255.0, 42.0, 36.0], dtype=np.float32)
+_COL_TAPE_PACK = np.array([142.0, 68.0, 26.0], dtype=np.float32)
+_COL_TAPE_EDGE = np.array([204.0, 112.0, 46.0], dtype=np.float32)
+_COL_TAPE_LINE = np.array([175.0, 92.0, 38.0], dtype=np.float32)
+_COL_TAPE_GLINT = np.array([242.0, 186.0, 122.0], dtype=np.float32)
 
-_COL_JEWEL_PLAY = np.array([56.0, 255, 138.0], dtype=np.float32)
-_COL_JEWEL_PAUSE = np.array([255.0, 168.0, 34.0], dtype=np.float32)
-_COL_JEWEL_REWIND = np.array([255.0, 34.0, 46.0], dtype=np.float32)
+_COL_VU_BASE = np.array([22.0, 22.0, 24.0], dtype=np.float32)
+_COL_VU_TICK = np.array([165.0, 162.0, 154.0], dtype=np.float32)
+_COL_VU_PEAK = np.array([255.0, 88.0, 20.0], dtype=np.float32)
+
+_COL_STATUS_PLAY = np.array([68.0, 212.0, 118.0], dtype=np.float32)
+_COL_STATUS_PAUSE = np.array([255.0, 98.0, 24.0], dtype=np.float32)
+_COL_STATUS_REWIND = np.array([255.0, 48.0, 28.0], dtype=np.float32)
 
 
 class _ReelGeometry:
-    """Precomputed bounding-box polar grids and static metallic shading for one reel."""
+    """Precomputed bounding-box polar grids and crisp geometric masks for one reel."""
 
     def __init__(
         self,
         cx: float,
         cy: float,
         r_outer: float,
-        r_cut_out: float,
-        r_cut_in: float,
+        r_hub_ring: float,
         r_hub: float,
         r_tape_max: float,
         w_spoke: float,
+        ring_half_w: float,
+        ring_aa: float,
         width: int,
         height: int,
-        base_faceplate: NDArray[np.float32],
     ) -> None:
         self.cx = cx
         self.cy = cy
         self.r_outer = r_outer
+        self.r_hub_ring = r_hub_ring
         self.r_hub = r_hub
         self.r_tape_max = r_tape_max
         self.w_spoke = w_spoke
@@ -91,116 +93,62 @@ class _ReelGeometry:
         self.r: NDArray[np.float32] = r
         self.theta: NDArray[np.float32] = theta
 
-        inv_r = np.where(r > 1e-4, 1.0 / np.maximum(r, np.float32(1e-4)), np.float32(0.0))
-        nx = dx * inv_r
-        ny = dy * inv_r
-
-        # Upper-left key light for directional metallic shading.
-        ndotl = (nx * np.float32(-0.68) + ny * np.float32(-0.73)).astype(np.float32)
-        # Circular lathe-turned anisotropic brushed-aluminum sheen.
-        aniso = np.cos(np.float32(2.0) * (theta + np.float32(0.75))).astype(np.float32)
-        aniso_lobe = (aniso * aniso).astype(np.float32)
-
-        # Brushed champagne-silver flange color.
-        shade = np.clip(
-            np.float32(0.56) + np.float32(0.28) * ndotl + np.float32(0.18) * aniso_lobe,
-            np.float32(0.24),
-            np.float32(1.12),
-        )
-        # Crisp metallic rim bevel near outer circumference and cutout rings.
-        outer_rim_mask = np.clip(
-            np.float32(1.0) - np.abs(r - np.float32(r_outer - 0.55)) * np.float32(1.4),
-            np.float32(0.0),
-            np.float32(1.0),
-        )
-        shade = shade + outer_rim_mask * (np.float32(0.18) * ndotl + np.float32(0.06))
-        # Subtle concentric machining rings on the aluminum flange.
-        grain = np.float32(1.0) + np.float32(0.04) * np.sin(r * np.float32(5.2))
-        shade = np.clip(shade * grain, np.float32(0.22), np.float32(1.15))
-
-        flange_rgb = np.empty((self.y1 - self.y0, self.x1 - self.x0, 3), dtype=np.float32)
-        # Warm champagne highlights on lit upper-left, cool gunmetal steel in shadow.
-        warm = np.clip(ndotl * np.float32(0.5) + np.float32(0.5), np.float32(0.0), np.float32(1.0))
-        flange_rgb[..., 0] = np.clip(shade * (np.float32(182.0) + np.float32(34.0) * warm), 0.0, 248.0)
-        flange_rgb[..., 1] = np.clip(shade * (np.float32(186.0) + np.float32(24.0) * warm), 0.0, 246.0)
-        flange_rgb[..., 2] = np.clip(shade * (np.float32(198.0) - np.float32(6.0) * warm), 0.0, 246.0)
-        self.flange_rgb: NDArray[np.float32] = flange_rgb
-
-        # Rich oxide-brown magnetic tape pack with concentric wrap rings.
-        tape_rings = np.float32(1.0) + np.float32(0.12) * np.sin(r * np.float32(4.4))
-        tape_light = (np.float32(0.86) + np.float32(0.24) * ndotl) * tape_rings
-        tape_rgb = np.empty_like(flange_rgb)
-        tape_rgb[..., 0] = np.clip(np.float32(94.0) * tape_light, 28.0, 145.0)
-        tape_rgb[..., 1] = np.clip(np.float32(52.0) * tape_light, 15.0, 86.0)
-        tape_rgb[..., 2] = np.clip(np.float32(27.0) * tape_light, 8.0, 48.0)
-        self.tape_rgb: NDArray[np.float32] = tape_rgb
-
-        # Warm bronze rim highlight right at the outermost tape wrap.
-        self.tape_rim_rgb: NDArray[np.float32] = np.clip(tape_rgb * np.float32(1.38), 0.0, 190.0)
-
-        # Recessed well behind the cutouts (slightly shadowed by the flange).
-        self.well_rgb: NDArray[np.float32] = (
-            base_faceplate[self.y0:self.y1, self.x0:self.x1] * np.float32(0.65)
-            + _COL_WELL_SHADOW * np.float32(0.35)
-        ).astype(np.float32)
-
-        # Warm brass/champagne NAB spindle lock cap + dark center pin.
-        r_cap = max(1.1, r_hub * 0.80)
-        r_pin = max(0.55, r_hub * 0.34)
-        cap_shade = np.clip(
-            np.float32(0.70) + np.float32(0.34) * ndotl + np.float32(0.12) * aniso_lobe,
-            np.float32(0.32),
-            np.float32(1.15),
-        )
-        hub_rgb = np.empty_like(flange_rgb)
-        hub_rgb[..., 0] = np.clip(cap_shade * np.float32(218.0), 0.0, 252.0)
-        hub_rgb[..., 1] = np.clip(cap_shade * np.float32(174.0), 0.0, 224.0)
-        hub_rgb[..., 2] = np.clip(cap_shade * np.float32(96.0), 0.0, 148.0)
-
-        pin_a = np.clip(np.float32(r_pin + 0.45) - r, np.float32(0.0), np.float32(1.0))
-        pin_col = np.array([22.0, 25.0, 32.0], dtype=np.float32)
-        hub_rgb = hub_rgb * (np.float32(1.0) - pin_a[..., None]) + pin_col * pin_a[..., None]
-
-        # Subtle center specular glint on the spindle tip.
-        tip_a = np.clip(np.float32(0.55) - np.hypot(dx + np.float32(0.25), dy + np.float32(0.25)), 0.0, 1.0)
-        hub_rgb = np.clip(hub_rgb + tip_a[..., None] * np.float32(95.0), 0.0, 255.0)
-        self.hub_rgb: NDArray[np.float32] = hub_rgb
-        self.cap_alpha: NDArray[np.float32] = np.clip(
-            np.float32(r_cap + 0.45) - r, np.float32(0.0), np.float32(1.0)
-        ).astype(np.float32)
-
-        # Static solid aluminum rings (outer rim + inner hub collar around brass cap).
-        aa = np.float32(0.55)
-        self.outer_alpha: NDArray[np.float32] = np.clip(
-            (np.float32(r_outer) + aa - r) / (np.float32(2.0) * aa),
+        # Razor-crisp ~1px uniform anti-aliased outer flange ring.
+        self.outer_ring_a: NDArray[np.float32] = np.clip(
+            (np.float32(ring_half_w + ring_aa) - np.abs(r - np.float32(r_outer)))
+            / np.float32(ring_aa),
             np.float32(0.0),
             np.float32(1.0),
         ).astype(np.float32)
 
-        rim_a = np.clip(
-            (r - np.float32(r_cut_out) + aa) / (np.float32(2.0) * aa),
-            np.float32(0.0),
-            np.float32(1.0),
-        )
-        inner_a = np.clip(
-            (np.float32(r_cut_in) + aa - r) / (np.float32(2.0) * aa),
-            np.float32(0.0),
-            np.float32(1.0),
-        )
-        self.static_metal_alpha: NDArray[np.float32] = np.maximum(rim_a, inner_a).astype(np.float32)
-
-        # Subtle dark ring groove separating the brass cap from the aluminum hub.
-        self.cap_groove: NDArray[np.float32] = np.clip(
-            np.float32(1.0) - np.abs(r - np.float32(r_cap + 0.25)) * np.float32(1.7),
+        # Razor-crisp ~1px center hub ring.
+        self.hub_ring_a: NDArray[np.float32] = np.clip(
+            (np.float32(ring_half_w + ring_aa) - np.abs(r - np.float32(r_hub_ring)))
+            / np.float32(ring_aa),
             np.float32(0.0),
             np.float32(1.0),
         ).astype(np.float32)
 
-        # Preallocated per-reel working buffers to eliminate per-tick allocations.
+        # Pure jet-black spindle hole interior mask (clears anything inside the hub ring).
+        self.spindle_hole_a: NDArray[np.float32] = np.clip(
+            (np.float32(r_hub_ring) - r) / np.float32(max(0.35, ring_aa)),
+            np.float32(0.0),
+            np.float32(1.0),
+        ).astype(np.float32)
+
+        # Annular clip mask keeping tape pack strictly outside the hub ring.
+        self.tape_inner_a: NDArray[np.float32] = np.clip(
+            (r - np.float32(r_hub_ring - 0.15)) / np.float32(max(0.45, ring_aa)),
+            np.float32(0.0),
+            np.float32(1.0),
+        ).astype(np.float32)
+
+        # Radial envelope clipping the 3 spokes cleanly between hub ring and outer flange.
+        spoke_in = np.clip(
+            (r - np.float32(r_hub_ring - 0.15)) / np.float32(0.45),
+            np.float32(0.0),
+            np.float32(1.0),
+        )
+        spoke_out = np.clip(
+            (np.float32(r_outer + 0.15) - r) / np.float32(0.45),
+            np.float32(0.0),
+            np.float32(1.0),
+        )
+        self.spoke_radial_a: NDArray[np.float32] = (spoke_in * spoke_out).astype(np.float32)
+
+        # Minimalist circular strobe ring radius for high-RPM fast rewind.
+        r_strobe = 0.5 * (r_hub_ring + r_outer)
+        self.strobe_ring_a: NDArray[np.float32] = np.clip(
+            (np.float32(0.72) - np.abs(r - np.float32(r_strobe))) / np.float32(0.55),
+            np.float32(0.0),
+            np.float32(1.0),
+        ).astype(np.float32)
+
+        # Preallocated per-reel working buffers to eliminate per-tick heap allocations.
         bh = self.y1 - self.y0
         bw = self.x1 - self.x0
         self.buf_rel: NDArray[np.float32] = np.empty((bh, bw), dtype=np.float32)
-        self.buf_rgb: NDArray[np.float32] = np.empty((bh, bw, 3), dtype=np.float32)
+        self.buf_trail: NDArray[np.float32] = np.empty((bh, bw), dtype=np.float32)
 
 
 class ReelToReel(Screensaver):
@@ -241,28 +189,25 @@ class ReelToReel(Screensaver):
         self.__work_f32: NDArray[np.float32] = np.zeros(
             (self._height, self._width, 3), dtype=np.float32
         )
-        self.__base_faceplate: NDArray[np.float32] = np.zeros(
-            (self._height, self._width, 3), dtype=np.float32
-        )
         self.__left_reel: _ReelGeometry | None = None
         self.__right_reel: _ReelGeometry | None = None
 
         # Layout metrics (computed in _setup for current display size).
         self.__scale: float = 1.0
-        self.__rx_l: float = 7.0
-        self.__rx_r: float = 56.0
-        self.__ry_roller: float = 21.0
-        self.__r_roller: float = 1.2
-        self.__y_tape: int = 23
-        self.__vu_y0: int = 27
-        self.__vu_y1: int = 29
+        self.__guide_l: tuple[int, int] = (6, 24)
+        self.__guide_r: tuple[int, int] = (57, 24)
+        self.__wrap_l: tuple[float, float] = (5.5, 24.8)
+        self.__wrap_r: tuple[float, float] = (57.5, 24.8)
+        self.__y_tape: int = 25
+        self.__head_y: int = 23
+        self.__head_x0: int = 30
+        self.__head_x1: int = 34
+        self.__vu_y: int = 29
         self.__vu_left_xs: list[int] = []
         self.__vu_right_xs: list[int] = []
-        self.__vu_seg_w: int = 1
-        self.__jewel_x0: int = 31
-        self.__jewel_x1: int = 33
-        self.__jewel_y0: int = 27
-        self.__jewel_y1: int = 29
+        self.__status_x0: int = 31
+        self.__status_x1: int = 33
+        self.__status_y: int = 29
 
         # Tape & mechanical physics state.
         self.__sim_time: float = 0.0
@@ -348,7 +293,7 @@ class ReelToReel(Screensaver):
         self.__last_sonos_track_key = None
         self.__last_sonos_pos_s = None
 
-        self.__build_layout_and_faceplate()
+        self.__build_layout()
 
         self.__stop_event = threading.Event()
         if self.__sonos_enabled:
@@ -367,10 +312,10 @@ class ReelToReel(Screensaver):
         self.__poll_thread = None
 
     # ------------------------------------------------------------------
-    # Static layout & faceplate precomputation
+    # Minimalist geometric layout precomputation
     # ------------------------------------------------------------------
 
-    def __build_layout_and_faceplate(self) -> None:
+    def __build_layout(self) -> None:
         w = self._width
         h = self._height
         sx = w / 64.0
@@ -378,253 +323,131 @@ class ReelToReel(Screensaver):
         s = min(sx, sy)
         self.__scale = s
 
-        # Reel centers & radii (pixel-crafted for 64x32, smoothly scaled for 32x16+).
         if w == 64 and h == 32:
-            cx_l, cx_r, cy = 17.0, 46.0, 11.0
-            r_outer = 9.85
-            r_cut_out = 8.40
-            r_cut_in = 3.55
-            r_hub = 3.10
-            r_tape_max = 9.15
-            w_spoke = 1.12
-            self.__rx_l = 7.0
-            self.__rx_r = 56.0
-            self.__ry_roller = 21.0
-            self.__r_roller = 1.25
-            self.__y_tape = 23
-            self.__vu_y0 = 27
-            self.__vu_y1 = 29
-            self.__vu_left_xs = list(range(4, 27, 2))   # 12 crisp 1px segments
-            self.__vu_right_xs = list(range(37, 60, 2))  # 12 crisp 1px segments
-            self.__vu_seg_w = 1
-            self.__jewel_x0, self.__jewel_x1 = 31, 33
-            self.__jewel_y0, self.__jewel_y1 = 27, 29
+            # Swiss-grid pixel-exact Braun / TE geometry for 64x32.
+            cx_l, cx_r, cy = 17.0, 46.0, 12.0
+            r_outer = 9.95
+            r_hub_ring = 2.35
+            r_hub = 2.80
+            r_tape_max = 8.75
+            w_spoke = 0.40
+            ring_half_w = 0.22
+            ring_aa = 0.56
+
+            self.__guide_l = (6, 24)
+            self.__guide_r = (57, 24)
+            self.__wrap_l = (6.0, 24.4)
+            self.__wrap_r = (57.0, 24.4)
+            self.__y_tape = 25
+            self.__head_y = 23
+            self.__head_x0 = 30
+            self.__head_x1 = 34
+
+            self.__vu_y = 29
+            self.__status_x0 = 31
+            self.__status_x1 = 33
+            self.__status_y = 29
+            # 11 crisp 1px ticks per side expanding symmetrically outward from center,
+            # outer tips flush with guide pins at x=6 and x=57.
+            self.__vu_left_xs = list(range(26, 5, -2))
+            self.__vu_right_xs = list(range(37, 58, 2))
+        elif w == 32 and h == 16:
+            # Pixel-exact minimalist layout for 32x16 (3-4-5 Pythagorean outer circles).
+            cx_l, cx_r, cy = 8.0, 23.0, 6.0
+            r_outer = 4.95
+            r_hub_ring = 1.25
+            r_hub = 1.65
+            r_tape_max = 4.15
+            w_spoke = 0.26
+            ring_half_w = 0.20
+            ring_aa = 0.52
+
+            self.__guide_l = (3, 12)
+            self.__guide_r = (28, 12)
+            self.__wrap_l = (3.0, 12.4)
+            self.__wrap_r = (28.0, 12.4)
+            self.__y_tape = 13
+            self.__head_y = 11
+            self.__head_x0 = 15
+            self.__head_x1 = 17
+
+            self.__vu_y = 15
+            self.__status_x0 = 15
+            self.__status_x1 = 17
+            self.__status_y = 15
+            # 5 crisp 1px ticks per side expanding symmetrically outward from center.
+            self.__vu_left_xs = list(range(11, 2, -2))
+            self.__vu_right_xs = list(range(20, 29, 2))
         else:
-            cx_l = max(3.5, round(17.0 * sx * 2.0) / 2.0)
-            cx_r = min(w - 4.5, w - 1.0 - cx_l)
-            cy = max(3.5, round(11.0 * sy * 2.0) / 2.0)
-            max_r_y = max(2.4, cy - 0.95)
-            max_r_x = max(2.5, (cx_r - cx_l) * 0.42)
-            r_outer = min(9.85 * s, max_r_y, max_r_x)
-            r_cut_out = r_outer * 0.85
-            r_cut_in = r_outer * 0.36
-            r_hub = r_outer * 0.315
-            r_tape_max = r_outer * 0.925
-            w_spoke = max(0.58, 1.12 * s)
-            self.__rx_l = max(2.0, round(7.0 * sx))
-            self.__rx_r = min(float(w - 3), float(w - 1) - self.__rx_l)
-            self.__y_tape = min(h - 4, max(int(math.ceil(cy + r_outer)) + 1, int(round(23.0 * sy))))
-            self.__ry_roller = float(max(1, self.__y_tape - 1))
-            self.__r_roller = max(0.85, 1.25 * s)
+            cx_l = max(3.5, round(17.0 * sx))
+            cx_r = min(w - 4.5, float(w - 1) - cx_l)
+            cy = max(3.5, round(12.0 * sy))
+            max_r_y = max(2.2, cy - 1.0)
+            max_r_x = max(2.2, (cx_r - cx_l) * 0.40)
+            r_outer = min(9.95 * s, max_r_y, max_r_x)
+            r_hub_ring = max(1.15, r_outer * 0.24)
+            r_hub = max(r_hub_ring + 0.35, r_outer * 0.28)
+            r_tape_max = max(r_hub + 0.6, r_outer * 0.88)
+            w_spoke = max(0.20, 0.40 * s)
+            ring_half_w = max(0.18, 0.22 * min(1.2, s))
+            ring_aa = 0.55
 
-            # Bottom meter bay coordinates for smaller or larger panels.
-            bay_top = min(h - 2, self.__y_tape + 2)
-            bay_bot = min(h - 1, bay_top + max(1, int(round(2.0 * sy))))
-            self.__vu_y0 = bay_top
-            self.__vu_y1 = max(bay_top + 1, bay_bot)
+            gx_l = max(1, int(round(6.0 * sx)))
+            gx_r = min(w - 2, w - 1 - gx_l)
+            y_tape = min(h - 3, max(int(math.ceil(cy + r_outer)) + 1, int(round(25.0 * sy))))
+            gy = max(1, y_tape - 1)
+            self.__guide_l = (gx_l, gy)
+            self.__guide_r = (gx_r, gy)
+            self.__wrap_l = (float(gx_l), gy + 0.4)
+            self.__wrap_r = (float(gx_r), gy + 0.4)
+            self.__y_tape = y_tape
 
-            mid_l = max(1, (w // 2) - 1)
-            mid_r = min(w - 1, mid_l + (2 if w >= 24 else 1))
-            self.__jewel_x0 = mid_l
-            self.__jewel_x1 = mid_r
-            self.__jewel_y0 = self.__vu_y0
-            self.__jewel_y1 = self.__vu_y1
+            head_w = max(2, int(round(4.0 * sx)))
+            if head_w % 2 != w % 2 and head_w + 1 <= w:
+                head_w += 1
+            self.__head_x0 = max(1, (w - head_w) // 2)
+            self.__head_x1 = min(w - 1, self.__head_x0 + head_w)
+            self.__head_y = max(1, y_tape - 2)
 
-            l_start = max(1, int(round(4.0 * sx)))
-            l_end = max(l_start + 1, self.__jewel_x0 - max(2, int(round(3.0 * sx))))
-            r_start = min(w - 2, self.__jewel_x1 + max(2, int(round(3.0 * sx))))
-            r_end = min(w - 1, w - l_start)
-            step = 2 if (l_end - l_start) >= 10 else 1
-            self.__vu_left_xs = list(range(l_start, l_end, step))
-            self.__vu_right_xs = list(range(r_start, r_end, step))
-            self.__vu_seg_w = 1
+            self.__vu_y = min(h - 1, max(y_tape + 2, int(round(29.0 * sy))))
+            self.__status_y = self.__vu_y
+            st_w = 2 if w >= 24 else 1
+            self.__status_x0 = max(1, (w - st_w) // 2)
+            self.__status_x1 = min(w - 1, self.__status_x0 + st_w)
 
-        # Build the static anodized hi-fi faceplate.
-        fp = np.empty((h, w, 3), dtype=np.float32)
-        fp[:, :] = _COL_CHASSIS
+            gap = max(2, int(round(4.0 * sx)))
+            l_inner = max(gx_l, self.__status_x0 - gap - 1)
+            r_inner = min(gx_r, self.__status_x1 + gap)
+            step = 2 if (l_inner - gx_l) >= 6 else 1
+            self.__vu_left_xs = list(range(l_inner, gx_l - 1, -step))
+            self.__vu_right_xs = list(range(r_inner, gx_r + 1, step))
 
-        # Subtle horizontal brushed-aluminum micro-grain across the dark faceplate.
-        row_grain = (
-            np.sin(np.arange(h, dtype=np.float32) * np.float32(1.7)) * np.float32(1.4)
-        )
-        fp += row_grain[:, None, None]
-
-        # Lower head-block & meter bay anodized silver-charcoal panel.
-        split_y = max(1, min(h - 1, self.__y_tape - 1))
-        fp[split_y:, :] = _COL_CHASSIS_LOWER + row_grain[split_y:, None, None]
-
-        # Recessed deep-dark tape well behind the upper reels.
-        well_x0 = max(1, int(round(4.0 * sx)))
-        well_x1 = min(w - 1, w - well_x0)
-        well_y0 = 1
-        well_y1 = split_y
-        if well_x1 > well_x0 and well_y1 > well_y0:
-            fp[well_y0:well_y1, well_x0:well_x1] = _COL_WELL
-            # Subtle inner shadow along upper & side walls of the recessed well.
-            fp[well_y0, well_x0:well_x1] = _COL_WELL_SHADOW
-            fp[well_y0:well_y1, well_x0] = _COL_WELL_SHADOW
-
-        # Outer 1px machined metallic bezel trim.
-        fp[0, :] = _COL_TRIM_HI
-        fp[h - 1, :] = _COL_TRIM_LO
-        fp[:, 0] = _COL_TRIM_HI * np.float32(0.82)
-        fp[:, w - 1] = _COL_TRIM_LO
-        # Subtle corner chamfer pixels.
-        fp[0, 0] = _COL_CHASSIS
-        fp[0, w - 1] = _COL_CHASSIS
-        fp[h - 1, 0] = _COL_CHASSIS
-        fp[h - 1, w - 1] = _COL_CHASSIS
-
-        # Parting groove & metallic lip between upper reel deck and lower bay.
-        if 1 < split_y < h - 1:
-            fp[split_y - 1, well_x0:well_x1] = np.array([10.0, 12.0, 16.0], dtype=np.float32)
-            fp[split_y, 1:w - 1] = np.array([34.0, 38.0, 46.0], dtype=np.float32)
-
-        # Vintage miniature tape counter / badge recessed between the upper reels.
-        if w >= 48 and h >= 24:
-            bx0 = w // 2 - 3
-            bx1 = w // 2 + 3
-            by = max(2, int(round(3.0 * sy)))
-            fp[by - 1:by + 2, bx0 - 1:bx1 + 1] = np.array([28.0, 31.0, 38.0], dtype=np.float32)
-            fp[by, bx0:bx1] = np.array([8.0, 9.0, 12.0], dtype=np.float32)
-            # Subtle warm cream counter markings.
-            for cx_dot in range(bx0 + 1, bx1 - 1, 2):
-                fp[by, cx_dot] = np.array([76.0, 70.0, 58.0], dtype=np.float32)
-
-        # Four corner machined hex/slotted chassis screws.
-        if w >= 48 and h >= 24:
-            screw_hi = np.array([62.0, 66.0, 76.0], dtype=np.float32)
-            screw_lo = np.array([10.0, 12.0, 16.0], dtype=np.float32)
-            for sx_pos, sy_pos in (
-                (2, 2),
-                (w - 3, 2),
-                (2, h - 3),
-                (w - 3, h - 3),
-            ):
-                fp[sy_pos, sx_pos] = screw_hi
-                if sy_pos + 1 < h - 1:
-                    fp[sy_pos + 1, sx_pos] = screw_lo
-
-        # Recessed black VU meter slots and dark jewel collar.
-        bay_y0 = max(1, self.__vu_y0 - 1)
-        bay_y1 = min(h - 1, self.__vu_y1 + 1)
-        if self.__vu_left_xs:
-            lx0 = max(1, self.__vu_left_xs[0] - 1)
-            lx1 = min(w - 1, self.__vu_left_xs[-1] + self.__vu_seg_w + 1)
-            fp[bay_y0:bay_y1, lx0:lx1] = _COL_VU_WELL
-            if bay_y0 > 1:
-                fp[bay_y0 - 1, lx0:lx1] = np.array([12.0, 14.0, 18.0], dtype=np.float32)
-        if self.__vu_right_xs:
-            rx0 = max(1, self.__vu_right_xs[0] - 1)
-            rx1 = min(w - 1, self.__vu_right_xs[-1] + self.__vu_seg_w + 1)
-            fp[bay_y0:bay_y1, rx0:rx1] = _COL_VU_WELL
-            if bay_y0 > 1:
-                fp[bay_y0 - 1, rx0:rx1] = np.array([12.0, 14.0, 18.0], dtype=np.float32)
-
-        # Dark recessed bezel collar around the center jewel LED.
-        jx0 = max(1, self.__jewel_x0 - 2)
-        jx1 = min(w - 1, self.__jewel_x1 + 2)
-        fp[bay_y0:bay_y1, jx0:jx1] = np.array([9.0, 10.0, 14.0], dtype=np.float32)
-        # Subtle metallic ring accents flanking the jewel LED.
-        if self.__jewel_x0 - 1 >= 1:
-            fp[self.__vu_y0:self.__vu_y1, self.__jewel_x0 - 1] = np.array(
-                [30.0, 33.0, 40.0], dtype=np.float32
-            )
-        if self.__jewel_x1 < w - 1:
-            fp[self.__vu_y0:self.__vu_y1, self.__jewel_x1] = np.array(
-                [30.0, 33.0, 40.0], dtype=np.float32
-            )
-
-        # Central shielded 3-head magnetic block base housing (behind tape line).
-        self.__paint_head_block_housing(fp)
-
-        self.__base_faceplate = np.clip(fp, 0.0, 255.0)
-
-        # Precompute tight bounding-box polar grids for left and right NAB reels.
         self.__left_reel = _ReelGeometry(
             cx=cx_l,
             cy=cy,
             r_outer=r_outer,
-            r_cut_out=r_cut_out,
-            r_cut_in=r_cut_in,
+            r_hub_ring=r_hub_ring,
             r_hub=r_hub,
             r_tape_max=r_tape_max,
             w_spoke=w_spoke,
+            ring_half_w=ring_half_w,
+            ring_aa=ring_aa,
             width=w,
             height=h,
-            base_faceplate=self.__base_faceplate,
         )
         self.__right_reel = _ReelGeometry(
             cx=cx_r,
             cy=cy,
             r_outer=r_outer,
-            r_cut_out=r_cut_out,
-            r_cut_in=r_cut_in,
+            r_hub_ring=r_hub_ring,
             r_hub=r_hub,
             r_tape_max=r_tape_max,
             w_spoke=w_spoke,
+            ring_half_w=ring_half_w,
+            ring_aa=ring_aa,
             width=w,
             height=h,
-            base_faceplate=self.__base_faceplate,
         )
-
-    def __paint_head_block_housing(self, fp: NDArray[np.float32]) -> None:
-        """Paint the static brushed shielded head-block housing & tension arms."""
-        w = self._width
-        h = self._height
-        yt = self.__y_tape
-
-        if w == 64 and h == 32:
-            # Central brushed-metal 3-head shield housing (x=25..38, y=20..24).
-            fp[20, 26:38] = np.array([124.0, 132.0, 146.0], dtype=np.float32)
-            fp[20, 25] = np.array([72.0, 78.0, 90.0], dtype=np.float32)
-            fp[20, 38] = np.array([62.0, 68.0, 80.0], dtype=np.float32)
-            fp[21, 25:39] = np.array([56.0, 62.0, 74.0], dtype=np.float32)
-            fp[21, 25] = np.array([82.0, 88.0, 100.0], dtype=np.float32)
-            fp[21, 38] = np.array([38.0, 42.0, 52.0], dtype=np.float32)
-            # Dark tape-channel recess inside the head block.
-            fp[22:24, 24:40] = np.array([12.0, 14.0, 18.0], dtype=np.float32)
-            # Three polished mu-metal magnetic heads (Erase / Record / Play).
-            head_face = np.array([148.0, 158.0, 174.0], dtype=np.float32)
-            head_brass = np.array([186.0, 140.0, 68.0], dtype=np.float32)
-            for hx in (26, 31, 36):
-                fp[22, hx] = head_face
-                fp[22, hx + 1] = head_brass
-            # Lower head cradle bar under the tape.
-            fp[24, 25:39] = np.array([36.0, 40.0, 48.0], dtype=np.float32)
-
-            # Left tape guide post (x=18..19, y=22..24).
-            fp[22, 18] = np.array([154.0, 162.0, 174.0], dtype=np.float32)
-            fp[22, 19] = np.array([148.0, 118.0, 68.0], dtype=np.float32)
-            fp[24, 18:20] = np.array([48.0, 52.0, 60.0], dtype=np.float32)
-
-            # Right capstan & rubber pinch roller (x=43..45, y=21..24).
-            fp[21, 44] = np.array([185.0, 194.0, 208.0], dtype=np.float32)  # steel capstan
-            fp[22, 43:46] = np.array([44.0, 48.0, 56.0], dtype=np.float32)
-            fp[22, 44] = np.array([156.0, 166.0, 182.0], dtype=np.float32)
-            fp[24, 43:46] = np.array([34.0, 38.0, 46.0], dtype=np.float32)
-            fp[24, 44] = np.array([104.0, 84.0, 48.0], dtype=np.float32)   # brass capstan bushing
-
-            # Subtle tension-arm brackets linking the outer rollers to the chassis.
-            fp[22, 4:7] = np.array([46.0, 50.0, 58.0], dtype=np.float32)
-            fp[22, 57:60] = np.array([46.0, 50.0, 58.0], dtype=np.float32)
-        else:
-            # Clean scaled head block for 32x16 and other resolutions.
-            hb_half = max(2, int(round(7.0 * (w / 64.0))))
-            cx = w // 2
-            hx0 = max(1, cx - hb_half)
-            hx1 = min(w - 1, cx + hb_half)
-            if yt - 2 >= 1:
-                fp[yt - 2, hx0:hx1] = np.array([96.0, 104.0, 118.0], dtype=np.float32)
-            if yt - 1 >= 1:
-                fp[yt - 1, hx0:hx1] = np.array([40.0, 44.0, 54.0], dtype=np.float32)
-                # 3 tiny head pips
-                for off in (-hb_half + 1, 0, hb_half - 2):
-                    px = cx + off
-                    if hx0 <= px < hx1:
-                        fp[yt - 1, px] = np.array([162.0, 152.0, 128.0], dtype=np.float32)
-            if yt + 1 < h - 1:
-                fp[yt + 1, hx0:hx1] = np.array([30.0, 34.0, 42.0], dtype=np.float32)
 
     # ------------------------------------------------------------------
     # Sonos background discovery & polling
@@ -941,7 +764,6 @@ class ReelToReel(Screensaver):
                 + 0.12 * math.sin(t * 13.7 + 3.1)
             )
 
-            # Occasional crisp transient hits reaching into amber/red peak zone.
             accent_l = max(0.0, math.sin(t * 3.17) * math.sin(t * 7.41)) * 0.38
             accent_r = max(0.0, math.sin(t * 2.89 + 0.7) * math.sin(t * 6.93)) * 0.38
 
@@ -989,44 +811,39 @@ class ReelToReel(Screensaver):
                     self.__peak_r = max(self.__vu_r, self.__peak_r - dt * 0.90)
 
     # ------------------------------------------------------------------
-    # Frame rendering
+    # Minimalist Braun / Teenage Engineering frame rendering
     # ------------------------------------------------------------------
 
     def __render(self) -> None:
         buf = self.__work_f32
-        np.copyto(buf, self.__base_faceplate)
+        buf.fill(0.0)
 
         left = self.__left_reel
         right = self.__right_reel
         if left is None or right is None:
-            np.clip(buf, 0.0, 255.0, out=buf)
             np.copyto(self.__frame, buf.astype(np.uint8))
             return
 
         r_l, r_r = self.__tape_radii()
 
-        # 1. Draw the angled magnetic tape ribbons BEFORE the reels so each ribbon
-        #    exits cleanly from behind the front aluminum flange at the true tangent.
-        self.__draw_angled_tape_ribbons(buf, left, right, r_l, r_r)
+        # 1. Angled copper tape hairlines from true outer pack tangents to guide pins.
+        #    Drawn before the reels so the tape runs transparently through the open
+        #    cutouts while passing cleanly behind the rotating spokes and outer flange.
+        self.__draw_angled_tape_lines(buf, left, right, r_l, r_r)
 
-        # 2. Render both rotating brushed-aluminum NAB reels over their tight boxes.
-        rewind_blur = max(0.0, min(0.72, (abs(self.__velocity) - 1.6) / 5.5))
+        # 2. Both stark geometric reels (copper pack + spokes + outer flange + hub).
+        rewind_blur = max(0.0, min(1.0, (abs(self.__velocity) - 1.5) / 4.5))
         self.__render_reel(buf, left, self.__angle_l, r_l, rewind_blur)
         self.__render_reel(buf, right, self.__angle_r, r_r, rewind_blur)
 
-        # 3. Draw horizontal tape run across the 3-head block, moving glint, and rollers.
-        self.__draw_horizontal_tape_and_rollers(buf)
+        # 3. Bottom hairline tape run, moving glint pixel, 1px guide dots, & head dash.
+        self.__draw_tape_path_and_head(buf)
 
-        # 4. Live miniature mechanical tape counter ticks (64x32+).
-        if self._width >= 48 and self._height >= 24:
-            self.__draw_tape_counter(buf)
-
-        # 5. Draw dual stereo LED VU bars + peak-hold + glowing center jewel LED.
+        # 4. Minimalist monochrome stereo level ticks, orange peak pips, & status pip.
         self.__draw_vu_bar(buf, self.__vu_left_xs, self.__vu_l, self.__peak_l)
         self.__draw_vu_bar(buf, self.__vu_right_xs, self.__vu_r, self.__peak_r)
-        self.__draw_status_jewel(buf)
+        self.__draw_status_indicator(buf)
 
-        # Finalize uint8 output frame in place.
         np.clip(buf, 0.0, 255.0, out=buf)
         np.copyto(self.__frame, buf.astype(np.uint8))
 
@@ -1038,65 +855,84 @@ class ReelToReel(Screensaver):
         r_tape: float,
         rewind_blur: float,
     ) -> None:
-        # 3 rotating radial spokes separated by 120-degree NAB cutout windows.
+        dst = buf[reel.y0:reel.y1, reel.x0:reel.x1]
+
+        # 1. Dynamic flat matte warm copper-amber tape pack + crisp brighter outer edge.
+        tape_presence = max(0.0, min(1.0, (r_tape - reel.r_hub) / 0.45))
+        if tape_presence > 0.0:
+            tape_outer = np.clip(
+                (np.float32(r_tape + 0.45) - reel.r) / np.float32(0.75),
+                np.float32(0.0),
+                np.float32(1.0),
+            )
+            tape_a = tape_outer * reel.tape_inner_a * np.float32(tape_presence)
+
+            # Crisp 1px brighter copper outer rim so exact pack radius reads clearly.
+            edge_a = (
+                np.clip(
+                    (np.float32(0.75) - np.abs(reel.r - np.float32(r_tape - 0.15)))
+                    / np.float32(0.60),
+                    np.float32(0.0),
+                    np.float32(1.0),
+                )
+                * tape_a
+            )
+            tape_col = _COL_TAPE_PACK + edge_a[..., None] * (_COL_TAPE_EDGE - _COL_TAPE_PACK)
+            dst[:] = dst * (np.float32(1.0) - tape_a[..., None]) + tape_col * tape_a[..., None]
+
+        # 2. Pure jet-black spindle hole interior (masks any tape inside hub ring).
+        hole_inv = (np.float32(1.0) - reel.spindle_hole_a)[..., None]
+        dst *= hole_inv
+
+        # 3. 3 rotating geometric spokes (with clean circular strobe ring on fast rewind).
         rel = reel.buf_rel
         np.subtract(reel.theta, np.float32(angle), out=rel)
         np.mod(rel, np.float32(_TWO_PI_OVER_3), out=rel)
         rel -= np.float32(_PI_OVER_3)
 
         d_perp = reel.r * np.abs(np.sin(rel))
-        spoke_a = np.clip(
-            np.float32(reel.w_spoke + 0.5) - d_perp, np.float32(0.0), np.float32(1.0)
+        spoke_a = (
+            np.clip(
+                (np.float32(reel.w_spoke + 0.52) - d_perp) / np.float32(0.62),
+                np.float32(0.0),
+                np.float32(1.0),
+            )
+            * reel.spoke_radial_a
         )
 
-        # High-RPM motion blur softens spokes into a shimmering spun-metal disc.
         if rewind_blur > 0.0:
             blur_f = np.float32(rewind_blur)
-            spoke_a = spoke_a * (np.float32(1.0) - blur_f) + np.float32(0.32) * blur_f
+            # Clean minimalist circular optical strobe ring behind fast-spinning spokes
+            # without muddying the matte copper tape pack underneath.
+            trail = reel.buf_trail
+            np.subtract(np.float32(angle + _PI_OVER_3), reel.theta, out=trail)
+            np.mod(trail, np.float32(_TWO_PI_OVER_3), out=trail)
 
-        metal_a = np.maximum(reel.static_metal_alpha, spoke_a)
-
-        # Tape pack inside the cutouts: oxide brown up to r_tape, deep well outside.
-        tape_a = np.clip(
-            np.float32(r_tape + 0.45) - reel.r, np.float32(0.0), np.float32(1.0)
-        )
-        rim_band = np.clip(
-            np.float32(1.0) - np.abs(reel.r - np.float32(r_tape - 0.15)) * np.float32(1.4),
-            np.float32(0.0),
-            np.float32(1.0),
-        ) * tape_a
-
-        # Compose interior (tape pack + outer wrap highlight over dark recessed well).
-        out = reel.buf_rgb
-        tape_col = reel.tape_rgb + rim_band[..., None] * (reel.tape_rim_rgb - reel.tape_rgb)
-        np.subtract(tape_col, reel.well_rgb, out=out)
-        out *= tape_a[..., None]
-        out += reel.well_rgb
-
-        # Layer brushed-aluminum front flange + spokes over the interior.
-        out += metal_a[..., None] * (reel.flange_rgb - out)
-
-        # Subtle dark recess ring around the brass NAB spindle lock cap.
-        out *= (np.float32(1.0) - reel.cap_groove * np.float32(0.45))[..., None]
-
-        # Layer central warm brass NAB spindle lock cap + dark center pin.
-        out += reel.cap_alpha[..., None] * (reel.hub_rgb - out)
-
-        # Subtle 3-notch rotating NAB spindle lock detail inside the brass cap.
-        if reel.r_hub >= 2.4:
-            notch_mask = (
-                (reel.r >= np.float32(reel.r_hub * 0.40))
-                & (reel.r <= np.float32(reel.r_hub * 0.72))
-                & (d_perp < np.float32(0.45))
+            arc_pulse = np.exp(trail * np.float32(-2.2))
+            strobe_a = (
+                reel.strobe_ring_a
+                * blur_f
+                * (np.float32(0.28) + np.float32(0.68) * arc_pulse)
             )
-            out[notch_mask] *= np.float32(0.68)
+            spoke_a = np.clip(
+                np.maximum(
+                    spoke_a * (np.float32(1.0) - np.float32(0.58) * blur_f),
+                    strobe_a,
+                ),
+                np.float32(0.0),
+                np.float32(1.0),
+            )
 
-        # Composite the circular reel silhouette onto the frame buffer.
-        dst = buf[reel.y0:reel.y1, reel.x0:reel.x1]
-        oa = reel.outer_alpha[..., None]
-        dst[:] = dst * (np.float32(1.0) - oa) + out * oa
+        dst[:] = dst * (np.float32(1.0) - spoke_a[..., None]) + _COL_SPOKE * spoke_a[..., None]
 
-    def __draw_angled_tape_ribbons(
+        # 4. Crisp 1px warm-white center hub ring & outer flange ring on top.
+        hub_a = reel.hub_ring_a[..., None]
+        dst[:] = dst * (np.float32(1.0) - hub_a) + _COL_HUB * hub_a
+
+        flange_a = reel.outer_ring_a[..., None]
+        dst[:] = dst * (np.float32(1.0) - flange_a) + _COL_FLANGE * flange_a
+
+    def __draw_angled_tape_lines(
         self,
         buf: NDArray[np.float32],
         left: _ReelGeometry,
@@ -1104,21 +940,17 @@ class ReelToReel(Screensaver):
         r_l: float,
         r_r: float,
     ) -> None:
-        # Left supply reel -> outer-left edge of left tension roller.
-        l_target_x = self.__rx_l - self.__r_roller * 0.75
-        l_target_y = self.__ry_roller + self.__r_roller * 0.35
+        wlx, wly = self.__wrap_l
         tx_l, ty_l = self.__circle_tangent_point(
-            left.cx, left.cy, r_l, l_target_x, l_target_y, outer_side=1.0
+            left.cx, left.cy, r_l, wlx, wly, outer_side=1.0
         )
-        self.__draw_aa_line(buf, tx_l, ty_l, l_target_x, l_target_y, _COL_TAPE_RIBBON)
+        self.__draw_crisp_segment(buf, tx_l, ty_l, wlx, wly, _COL_TAPE_LINE)
 
-        # Right tension roller outer-right edge -> right take-up reel.
-        r_target_x = self.__rx_r + self.__r_roller * 0.75
-        r_target_y = self.__ry_roller + self.__r_roller * 0.35
+        wrx, wry = self.__wrap_r
         tx_r, ty_r = self.__circle_tangent_point(
-            right.cx, right.cy, r_r, r_target_x, r_target_y, outer_side=-1.0
+            right.cx, right.cy, r_r, wrx, wry, outer_side=-1.0
         )
-        self.__draw_aa_line(buf, r_target_x, r_target_y, tx_r, ty_r, _COL_TAPE_RIBBON)
+        self.__draw_crisp_segment(buf, wrx, wry, tx_r, ty_r, _COL_TAPE_LINE)
 
     @staticmethod
     def __circle_tangent_point(
@@ -1140,7 +972,7 @@ class ReelToReel(Screensaver):
         theta = phi + outer_side * alpha
         return (cx + radius * math.cos(theta), cy + radius * math.sin(theta))
 
-    def __draw_aa_line(
+    def __draw_crisp_segment(
         self,
         buf: NDArray[np.float32],
         x0: float,
@@ -1149,143 +981,74 @@ class ReelToReel(Screensaver):
         y1: float,
         color: NDArray[np.float32],
     ) -> None:
-        """Fast antialiased subpixel segment stroke for short tape spans."""
+        """Draw a razor-sharp 1px antialiased line using exact point-to-segment distance."""
         w = self._width
         h = self._height
+        ix0 = max(0, int(math.floor(min(x0, x1))) - 1)
+        ix1 = min(w - 1, int(math.ceil(max(x0, x1))) + 1)
+        iy0 = max(0, int(math.floor(min(y0, y1))) - 1)
+        iy1 = min(h - 1, int(math.ceil(max(y0, y1))) + 1)
+
         dx = x1 - x0
         dy = y1 - y0
-        steps = max(2, int(math.ceil(math.hypot(dx, dy) * 2.0)))
-        inv_steps = 1.0 / steps
+        len_sq = dx * dx + dy * dy
+        if len_sq < 1e-6:
+            return
+        inv_len_sq = 1.0 / len_sq
 
-        # Deposit max coverage per pixel in a tiny dict to avoid double-darkening.
-        cov: dict[tuple[int, int], float] = {}
-        for i in range(steps + 1):
-            t = i * inv_steps
-            fx = x0 + dx * t
-            fy = y0 + dy * t
-            ix = int(math.floor(fx))
-            iy = int(math.floor(fy))
-            ux = fx - ix
-            uy = fy - iy
-            for ox, wx in ((0, 1.0 - ux), (1, ux)):
-                px = ix + ox
-                if px < 0 or px >= w:
-                    continue
-                for oy, wy in ((0, 1.0 - uy), (1, uy)):
-                    py = iy + oy
-                    if py < 0 or py >= h:
-                        continue
-                    a = wx * wy
-                    if a > 0.04:
-                        key = (py, px)
-                        prev = cov.get(key, 0.0)
-                        if a > prev:
-                            cov[key] = a
+        for py in range(iy0, iy1 + 1):
+            ry = py - y0
+            for px in range(ix0, ix1 + 1):
+                rx = px - x0
+                t = (rx * dx + ry * dy) * inv_len_sq
+                if t < 0.0:
+                    t = 0.0
+                elif t > 1.0:
+                    t = 1.0
+                dist = math.hypot(rx - t * dx, ry - t * dy)
+                if dist < 0.85:
+                    a = min(1.0, (0.85 - dist) / 0.62)
+                    buf[py, px] = buf[py, px] * (1.0 - a) + color * a
 
-        for (py, px), alpha in cov.items():
-            a = min(1.0, alpha * 1.15)
-            buf[py, px] = buf[py, px] * (1.0 - a) + color * a
-
-    def __draw_horizontal_tape_and_rollers(self, buf: NDArray[np.float32]) -> None:
+    def __draw_tape_path_and_head(self, buf: NDArray[np.float32]) -> None:
         w = self._width
         h = self._height
         yt = self.__y_tape
-        x_start = max(1, int(round(self.__rx_l)))
-        x_end = min(w - 2, int(round(self.__rx_r)))
+        gx_l, gy_l = self.__guide_l
+        gx_r, gy_r = self.__guide_r
 
-        # Crisp continuous bronze-amber magnetic tape running horizontally across the head block.
+        # Crisp 1px copper-amber horizontal tape hairline between the two guide pins.
+        x_start = max(0, gx_l)
+        x_end = min(w - 1, gx_r)
         if 0 <= yt < h and x_end >= x_start:
-            buf[yt, x_start:x_end + 1] = _COL_TAPE_RIBBON
-            # Smooth outer wrap corners hugging the lower cheek of each tension roller.
-            if yt - 1 >= 1:
-                if x_start - 1 >= 1:
-                    buf[yt - 1, x_start - 1] = (
-                        buf[yt - 1, x_start - 1] * np.float32(0.35)
-                        + _COL_TAPE_RIBBON * np.float32(0.65)
-                    )
-                if x_end + 1 < w - 1:
-                    buf[yt - 1, x_end + 1] = (
-                        buf[yt - 1, x_end + 1] * np.float32(0.35)
-                        + _COL_TAPE_RIBBON * np.float32(0.65)
-                    )
+            buf[yt, x_start:x_end + 1] = _COL_TAPE_LINE
 
-            # Subtle moving specular glint pixel traveling along the tape at true tape velocity!
-            span = float(max(1, x_end - x_start))
-            glint_x = x_start + (self.__tape_travel % span)
-            gx0 = int(math.floor(glint_x))
-            frac = glint_x - gx0
-            glint_strength = 0.85 if abs(self.__velocity) > 0.05 else 0.35
-            for px, weight in ((gx0, (1.0 - frac) * glint_strength), (gx0 + 1, frac * glint_strength)):
-                if x_start <= px <= x_end:
-                    buf[yt, px] = buf[yt, px] * (1.0 - weight) + _COL_TAPE_GLINT * weight
+            # Subtle warm glint pixel traveling along the tape at true linear tape velocity.
+            speed_ratio = min(1.0, abs(self.__velocity) / 0.35)
+            if speed_ratio > 0.05 and x_end > x_start:
+                span = float(x_end - x_start)
+                glint_x = x_start + (self.__tape_travel % span)
+                gx0 = int(math.floor(glint_x))
+                frac = glint_x - gx0
+                strength = 0.82 * speed_ratio
+                for px, weight in (
+                    (gx0, (1.0 - frac) * strength),
+                    (gx0 + 1, frac * strength),
+                ):
+                    if x_start <= px <= x_end:
+                        buf[yt, px] = (
+                            buf[yt, px] * (1.0 - weight) + _COL_TAPE_GLINT * weight
+                        )
 
-        # Left & right machined tension guide rollers.
-        self.__draw_roller(buf, self.__rx_l, self.__ry_roller, self.__r_roller)
-        self.__draw_roller(buf, self.__rx_r, self.__ry_roller, self.__r_roller)
+        # Two crisp 1px warm-white guide dots at left & right roller positions.
+        if 0 <= gy_l < h and 0 <= gx_l < w:
+            buf[gy_l, gx_l] = _COL_GUIDE
+        if 0 <= gy_r < h and 0 <= gx_r < w:
+            buf[gy_r, gx_r] = _COL_GUIDE
 
-        # Tiny specular contact highlight on the 3-head gaps where tape glides past.
-        if w == 64 and h == 32:
-            head_glint = 0.14 + (0.12 if self.__mode == 'play' else 0.0)
-            for hx in (26, 31, 36):
-                buf[22, hx] = np.minimum(255.0, buf[22, hx] * (1.0 + head_glint))
-
-    def __draw_tape_counter(self, buf: NDArray[np.float32]) -> None:
-        """Animate subtle 4-digit mechanical tape counter pips between the reels."""
-        by = max(2, int(round(3.0 * (self._height / 32.0))))
-        bx0 = self._width // 2 - 2
-        count = int(self.__tape_progress * 999.0)
-        digits = (
-            (count // 100) % 10,
-            (count // 10) % 10,
-            count % 10,
-            int(self.__tape_progress * 9999.0) % 10,
-        )
-        for i, d in enumerate(digits):
-            px = bx0 + i
-            if 1 <= px < self._width - 1:
-                lum = 0.45 + 0.55 * ((d + 1) / 10.0)
-                buf[by, px] = np.array(
-                    [92.0 * lum, 82.0 * lum, 64.0 * lum], dtype=np.float32
-                )
-
-    def __draw_roller(
-        self,
-        buf: NDArray[np.float32],
-        rx: float,
-        ry: float,
-        radius: float,
-    ) -> None:
-        w = self._width
-        h = self._height
-        ix0 = max(0, int(math.floor(rx - radius - 1.0)))
-        ix1 = min(w - 1, int(math.ceil(rx + radius + 1.0)))
-        iy0 = max(0, int(math.floor(ry - radius - 1.0)))
-        iy1 = min(h - 1, int(math.ceil(ry + radius + 1.0)))
-
-        for py in range(iy0, iy1 + 1):
-            dy = py - ry
-            for px in range(ix0, ix1 + 1):
-                dx = px - rx
-                dist = math.hypot(dx, dy)
-                a = max(0.0, min(1.0, radius + 0.45 - dist))
-                if a <= 0.0:
-                    continue
-                if dist < max(0.45, radius * 0.38):
-                    # Dark steel center axle pin.
-                    col = np.array([26.0, 30.0, 38.0], dtype=np.float32)
-                else:
-                    ndotl = (dx * -0.68 + dy * -0.73) / max(0.1, dist)
-                    shade = 0.72 + 0.32 * ndotl
-                    # Warm silver-brass machined tension roller.
-                    col = np.array(
-                        [
-                            min(245.0, 196.0 * shade),
-                            min(238.0, 180.0 * shade),
-                            min(220.0, 146.0 * shade),
-                        ],
-                        dtype=np.float32,
-                    )
-                buf[py, px] = buf[py, px] * (1.0 - a) + col * a
+        # Minimalist 4px horizontal off-white 1px head mark with 1px gap above the tape.
+        if 0 <= self.__head_y < h and self.__head_x1 > self.__head_x0:
+            buf[self.__head_y, self.__head_x0:self.__head_x1] = _COL_HEAD
 
     def __draw_vu_bar(
         self,
@@ -1294,113 +1057,45 @@ class ReelToReel(Screensaver):
         level: float,
         peak: float,
     ) -> None:
-        if not xs:
+        y = self.__vu_y
+        if not xs or y < 0 or y >= self._height:
             return
 
         n = len(xs)
-        y0 = self.__vu_y0
-        y1 = self.__vu_y1
-        h = self._height
-        w = self._width
-
         lit_float = level * n
-        peak_idx = int(math.floor(peak * n - 1e-4)) if peak > 0.04 else -1
+        peak_idx = int(math.floor(peak * n - 1e-4)) if peak > 0.05 else -1
         peak_idx = min(n - 1, peak_idx)
 
         for idx, px in enumerate(xs):
-            frac = idx / max(1, n - 1)
-            seg_col = self.__vu_segment_color(frac)
+            if px < 0 or px >= self._width:
+                continue
 
-            if idx + 1 <= lit_float:
-                intensity = 1.0
+            if idx == peak_idx and peak_idx >= 0 and self.__mode != 'rewind':
+                # Single iconic Teenage Engineering / Braun signal-orange peak-hold pip.
+                buf[y, px] = _COL_VU_PEAK
+            elif idx + 1 <= lit_float:
+                buf[y, px] = _COL_VU_TICK
             elif idx < lit_float:
-                intensity = max(0.18, lit_float - idx)
+                frac = max(0.0, min(1.0, lit_float - idx))
+                buf[y, px] = _COL_VU_BASE + (_COL_VU_TICK - _COL_VU_BASE) * np.float32(frac)
             else:
-                intensity = 0.0
+                # Subtle dim dotted baseline anchoring the bottom scale when quiet/paused.
+                buf[y, px] = _COL_VU_BASE
 
-            is_peak = idx == peak_idx and peak_idx >= 0 and intensity < 0.85
+    def __draw_status_indicator(self, buf: NDArray[np.float32]) -> None:
+        y = self.__status_y
+        if y < 0 or y >= self._height or self.__status_x1 <= self.__status_x0:
+            return
 
-            if intensity > 0.0:
-                col_top = seg_col * intensity
-                # Subtle vertical gradient on 2px+ tall LED bars for jewel-like depth.
-                col_bot = seg_col * (intensity * 0.80)
-                buf[y0, px:px + self.__vu_seg_w] = col_top
-                if y1 > y0 + 1:
-                    buf[y0 + 1:y1, px:px + self.__vu_seg_w] = col_bot
-
-                # Subtle warm spill glow onto dark recessed bezel above & below.
-                spill = seg_col * (0.16 * intensity)
-                if y0 - 1 >= 1:
-                    buf[y0 - 1, px:px + self.__vu_seg_w] += spill
-                if y1 < h - 1:
-                    buf[y1, px:px + self.__vu_seg_w] += spill * np.float32(1.15)
-            elif is_peak:
-                # Floating crisp peak-hold LED (bright core).
-                peak_col = np.minimum(255.0, seg_col * np.float32(1.08) + np.float32(18.0))
-                buf[y0:y1, px:px + self.__vu_seg_w] = peak_col
-                spill = seg_col * np.float32(0.12)
-                if y0 - 1 >= 1:
-                    buf[y0 - 1, px:px + self.__vu_seg_w] += spill
-                if y1 < h - 1:
-                    buf[y1, px:px + self.__vu_seg_w] += spill
-            else:
-                # Subtle unlit recessed LED bar segment.
-                buf[y0:y1, px:px + self.__vu_seg_w] = _COL_VU_UNLIT
-
-        # Keep outer chassis edges clean.
-        if w > 0:
-            buf[0, 0] = _COL_CHASSIS
-
-    @staticmethod
-    def __vu_segment_color(frac: float) -> NDArray[np.float32]:
-        """Emerald green -> warm amber -> ruby red VU color curve."""
-        if frac < 0.62:
-            u = np.float32(frac / 0.62)
-            return (_COL_VU_GREEN_LO + (_COL_VU_GREEN_HI - _COL_VU_GREEN_LO) * u).astype(np.float32)
-        if frac < 0.84:
-            u = np.float32((frac - 0.62) / 0.22)
-            return (_COL_VU_AMBER * (np.float32(0.95) + np.float32(0.05) * u)).astype(np.float32)
-        return _COL_VU_RED
-
-    def __draw_status_jewel(self, buf: NDArray[np.float32]) -> None:
         t = self.__sim_time
         if self.__mode == 'rewind':
-            pulse = 0.52 + 0.48 * (0.5 + 0.5 * math.sin(t * 14.0))
-            base_col = _COL_JEWEL_REWIND
-            halo_gain = 0.44
+            pulse = 0.55 + 0.45 * (0.5 + 0.5 * math.sin(t * 14.0))
+            col = _COL_STATUS_REWIND * np.float32(pulse)
         elif self.__mode == 'pause':
             pulse = 0.36 + 0.64 * (0.5 + 0.5 * math.sin(t * 2.1))
-            base_col = _COL_JEWEL_PAUSE
-            halo_gain = 0.36
+            col = _COL_STATUS_PAUSE * np.float32(pulse)
         else:
-            pulse = 0.90 + 0.10 * math.sin(t * 2.4)
-            base_col = _COL_JEWEL_PLAY
-            halo_gain = 0.34
+            pulse = 0.94 + 0.06 * math.sin(t * 2.2)
+            col = _COL_STATUS_PLAY * np.float32(pulse)
 
-        x0, x1 = self.__jewel_x0, self.__jewel_x1
-        y0, y1 = self.__jewel_y0, self.__jewel_y1
-        h = self._height
-        w = self._width
-
-        # Soft warm halo spill onto surrounding dark bezel ring.
-        halo_r = 2 if w >= 48 else 1
-        cx = 0.5 * (x0 + x1 - 1)
-        cy = 0.5 * (y0 + y1 - 1)
-        hy0 = max(1, y0 - halo_r)
-        hy1 = min(h - 1, y1 + halo_r)
-        hx0 = max(1, x0 - halo_r)
-        hx1 = min(w - 1, x1 + halo_r)
-
-        for py in range(hy0, hy1):
-            for px in range(hx0, hx1):
-                if x0 <= px < x1 and y0 <= py < y1:
-                    continue
-                d = math.hypot(px - cx, py - cy)
-                falloff = max(0.0, 1.0 - d / (halo_r + 1.25))
-                if falloff > 0.0:
-                    buf[py, px] += base_col * np.float32(falloff * falloff * halo_gain * pulse)
-
-        # Glowing jewel core with tiny brighter specular upper-left highlight.
-        core_col = base_col * np.float32(pulse)
-        buf[y0:y1, x0:x1] = core_col
-        buf[y0, x0] = np.minimum(255.0, core_col + np.float32(42.0 * pulse))
+        buf[y, self.__status_x0:self.__status_x1] = col
