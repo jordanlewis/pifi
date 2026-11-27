@@ -18,6 +18,7 @@ import os
 
 os.environ.setdefault('PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION', 'python')
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 import math
 import random
@@ -38,7 +39,7 @@ from pifi.screensaver.textutils import FONT_3X5
 # Configuration defaults
 # ---------------------------------------------------------------------------
 DEFAULT_LIVE_DATA = True
-DEFAULT_UPDATE_INTERVAL = 30.0
+DEFAULT_UPDATE_INTERVAL = 20.0
 DEFAULT_DWELL_DURATION = 12.0
 DEFAULT_SHOW_LABELS = True
 DEFAULT_HOME_ONLY = False
@@ -59,7 +60,8 @@ ARRIVAL_RIPPLE_DURATION = 1.6
 # Home anchor: Prospect Pl & Washington Ave, Prospect Heights, Brooklyn
 HOME_POS: tuple[float, float] = (147.0, 190.0)
 
-# Public MTA GTFS-Realtime endpoints (no API key required)
+# Public MTA GTFS-Realtime endpoints (no API key required).
+# Note: nyct%2Fgtfs includes 1/2/3/4/5/6/7/GS (MTA retired the separate gtfs-7 endpoint).
 MTA_FEED_URLS: tuple[str, ...] = (
     'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs',
     'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs-ace',
@@ -68,7 +70,6 @@ MTA_FEED_URLS: tuple[str, ...] = (
     'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs-jz',
     'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs-l',
     'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs-nqrw',
-    'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs-7',
 )
 
 # ---------------------------------------------------------------------------
@@ -1042,6 +1043,9 @@ class LiveTrainSample:
     stop_id: str
     next_stop_id: str = ''
     eta_sec: float = 999.0
+    # Ordered upcoming timetable: (dist, stop_id, arr_ts, dep_ts)
+    schedule: tuple[tuple[float, str, float, float], ...] = ()
+    leading_synthetic: bool = False  # True when schedule[0] was back-extrapolated ahead of first mapped stop
 
 
 @dataclass
@@ -1066,6 +1070,9 @@ class TrainState:
     eta_sec: float = 999.0
     overtake_flash: float = 0.0
     is_live: bool = False
+    schedule: tuple[tuple[float, str, float, float], ...] = ()
+    cur_speed: float = 0.0
+    last_seen_ts: float = 0.0
 
 
 @dataclass
@@ -1252,15 +1259,64 @@ def strip_stop_direction(stop_id: str) -> str:
     return s
 
 
+def _eval_live_schedule(
+    schedule: tuple[tuple[float, str, float, float], ...],
+    now_ts: float,
+    direction: int,
+) -> tuple[float, float, bool, str, str, float]:
+    """Evaluate a live GTFS-RT multi-stop schedule at wall-clock ``now_ts``.
+
+    Uses a gentle station-approach ease curve (50% linear + 50% smoothstep) so
+    trains smoothly decelerate into platforms, dwell organically, and smoothly
+    accelerate out toward the next stop without jerky speed jumps.
+
+    Returns ``(dist, speed, dwelling, cur_stop_id, next_stop_id, eta_sec)``.
+    """
+    if not schedule:
+        return 0.0, 0.0, True, '', '', 999.0
+
+    # Before first scheduled point
+    d0, sid0, arr0, _dep0 = schedule[0]
+    if now_ts < arr0:
+        return d0, 0.0, True, sid0, sid0, max(0.0, arr0 - now_ts)
+
+    for i, (di, sidi, arri, depi) in enumerate(schedule):
+        if sidi and arri <= now_ts < depi:
+            next_sid = schedule[i + 1][1] if (i + 1) < len(schedule) else sidi
+            return di, 0.0, True, sidi, (sidi or next_sid), 0.0
+        if (i + 1) < len(schedule):
+            dj, sidj, arrj, _depj = schedule[i + 1]
+            if depi <= now_ts <= arrj and arrj > depi:
+                span = max(1.0, arrj - depi)
+                u = max(0.0, min(1.0, (now_ts - depi) / span))
+                if sidi:
+                    # Station-to-station: gentle 50% linear + 50% smoothstep accel/decel
+                    e = 0.50 * u + 0.50 * (u * u * (3.0 - 2.0 * u))
+                    de_du = 0.50 + 3.0 * u * (1.0 - u)
+                else:
+                    # Synthetic mid-tunnel leading leg: steady cruise into upcoming stop
+                    e = u
+                    de_du = 1.0
+                dist = di + (dj - di) * e
+                speed = ((dj - di) / span) * de_du
+                speed = max(-0.65, min(0.65, speed))
+                return dist, speed, False, sidi, sidj, max(0.0, arrj - now_ts)
+
+    # Past final scheduled stop — rest calmly at terminus
+    dl, sidl, _arrl, _depl = schedule[-1]
+    del direction
+    return dl, 0.0, True, sidl, sidl, 0.0
+
+
 def parse_gtfs_feed_message(
     feed: Any,
     now_ts: float,
 ) -> list[LiveTrainSample]:
-    """Parse a gtfs_realtime_pb2.FeedMessage into LiveTrainSample records.
+    """Parse a gtfs_realtime_pb2.FeedMessage into schedule-backed LiveTrainSamples.
 
-    Handles both ``trip_update`` stop-time schedules (interpolating smooth
-    positions between consecutive mapped stops) and ``vehicle`` positions
-    (detecting ``STOPPED_AT`` dwells and overdue/held trains).
+    Retains each train's full upcoming stop-time schedule so the renderer can
+    continuously animate departures, cruises, and station dwells against real
+    wall-clock time instead of freezing between 20-30s polls.
     """
     vehicles: dict[str, tuple[str, int, int]] = {}
     for entity in getattr(feed, 'entity', ()):
@@ -1296,7 +1352,7 @@ def parse_gtfs_feed_message(
         track = ROUTE_TRACKS[route]
 
         # Build ordered sequence of (dist, stop_id, arrival_ts, departure_ts)
-        mapped: list[tuple[float, str, float, float]] = []
+        raw_mapped: list[tuple[float, str, float, float]] = []
         for stu in tu.stop_time_update:
             if not stu.stop_id:
                 continue
@@ -1311,103 +1367,126 @@ def parse_gtfs_feed_message(
                 arr = dep
             if dep <= 0.0:
                 dep = arr
-            mapped.append((track.stop_dist[parent], parent, arr, dep))
+            if dep < arr:
+                dep = arr
+            d_val = track.stop_dist[parent]
+            # Keep timestamps monotonic and skip duplicate consecutive stops
+            if raw_mapped:
+                prev_d, prev_sid, _prev_arr, prev_dep = raw_mapped[-1]
+                if parent == prev_sid or abs(d_val - prev_d) < 0.05:
+                    continue
+                if arr < prev_dep:
+                    arr = prev_dep
+                if dep < arr:
+                    dep = arr
+            raw_mapped.append((d_val, parent, arr, dep))
 
-        if not mapped:
+        if not raw_mapped:
             continue
 
         # Determine travel direction along the route polyline
         direction = 1
-        if len(mapped) >= 2:
-            delta_d = mapped[-1][0] - mapped[0][0]
+        if len(raw_mapped) >= 2:
+            delta_d = raw_mapped[-1][0] - raw_mapped[0][0]
             if delta_d < -0.1:
                 direction = -1
         elif tu.stop_time_update and tu.stop_time_update[0].stop_id.endswith('N'):
             direction = -1
 
-        veh_info = vehicles.get(trip_id)
-        placed: LiveTrainSample | None = None
+        # MTA GTFS-RT usually publishes arrival == departure; synthesize a subtle
+        # ~10s station dwell window around each stop so trains organically pause at
+        # platforms and depart smoothly on schedule instead of freezing or teleporting.
+        mapped: list[list[Any]] = []
+        n_stops = len(raw_mapped)
+        for i, (d_i, sid_i, arr_i, dep_i) in enumerate(raw_mapped):
+            a_i = arr_i
+            p_i = dep_i
+            if (p_i - a_i) < 2.0:
+                prev_t = raw_mapped[i - 1][3] if i > 0 else (a_i - 60.0)
+                next_t = raw_mapped[i + 1][2] if (i + 1) < n_stops else (p_i + 60.0)
+                pre_pad = min(4.0, max(0.0, (a_i - prev_t) * 0.12))
+                post_pad = min(6.0, max(0.0, (next_t - p_i) * 0.14))
+                a_i = a_i - pre_pad
+                p_i = p_i + post_pad
+            if mapped and a_i < mapped[-1][3] + 2.0:
+                a_i = mapped[-1][3] + 2.0
+                if p_i < a_i:
+                    p_i = a_i
+            mapped.append([d_i, sid_i, a_i, p_i])
 
-        # 1) Check if vehicle report explicitly says STOPPED_AT a mapped stop
+        # Harmonize explicit vehicle STOPPED_AT status with the schedule (brief realistic
+        # dwell rather than locking speed=0 for the entire poll interval!)
+        veh_info = vehicles.get(trip_id)
         if veh_info is not None:
             v_stop, v_status, _v_ts = veh_info
             if v_status == 1 and v_stop in track.stop_dist:
-                stop_d = track.stop_dist[v_stop]
-                placed = LiveTrainSample(
-                    trip_id=trip_id,
-                    route=route,
-                    dist=stop_d,
-                    speed=0.0,
-                    direction=direction,
-                    dwelling=True,
-                    stop_id=v_stop,
-                    next_stop_id=v_stop,
-                    eta_sec=0.0,
-                )
+                for i, entry in enumerate(mapped):
+                    if entry[1] == v_stop:
+                        # Only nudge dwell if vehicle stop matches current window
+                        if entry[2] <= now_ts + 25.0 and now_ts <= entry[3] + 35.0:
+                            entry[2] = min(entry[2], now_ts)
+                            next_arr = mapped[i + 1][2] if (i + 1) < len(mapped) else (now_ts + 30.0)
+                            # Depart smoothly after brief dwell, well before next stop arrival
+                            max_dep = next_arr - max(8.0, (next_arr - now_ts) * 0.65)
+                            entry[3] = max(entry[3], min(now_ts + 5.0, max(now_ts, max_dep)))
+                        break
 
-        # 2) Interpolate between consecutive mapped stop_time_updates bracketing now_ts
-        if placed is None:
-            for i in range(len(mapped) - 1):
-                d0, sid0, arr0, dep0 = mapped[i]
-                d1, sid1, arr1, _dep1 = mapped[i + 1]
-                if arr0 <= now_ts <= dep0:
-                    placed = LiveTrainSample(
-                        trip_id=trip_id,
-                        route=route,
-                        dist=d0,
-                        speed=0.0,
-                        direction=direction,
-                        dwelling=True,
-                        stop_id=sid0,
-                        next_stop_id=sid0,
-                        eta_sec=0.0,
-                    )
-                    break
-                if dep0 <= now_ts <= arr1 and arr1 > dep0:
-                    span_t = max(1.0, arr1 - dep0)
-                    frac = (now_ts - dep0) / span_t
-                    dist = d0 + (d1 - d0) * frac
-                    speed = (d1 - d0) / span_t
-                    # Cap extreme teleport speeds from quirky GTFS timestamps
-                    speed = max(-3.5, min(3.5, speed))
-                    placed = LiveTrainSample(
-                        trip_id=trip_id,
-                        route=route,
-                        dist=dist,
-                        speed=speed,
-                        direction=1 if d1 >= d0 else -1,
-                        dwelling=False,
-                        stop_id=sid0,
-                        next_stop_id=sid1,
-                        eta_sec=max(0.0, arr1 - now_ts),
-                    )
-                    break
+        # Skip trips completely in the past or too far in the future
+        if mapped[-1][3] < now_ts - 20.0:
+            continue
+        first_arr = float(mapped[0][2])
+        dt_ahead = first_arr - now_ts
+        if dt_ahead > 180.0:
+            continue
 
-        # 3) If now_ts is just ahead of the first stop (train approaching within 110s)
-        if placed is None:
-            d0, sid0, arr0, dep0 = mapped[0]
-            dt_ahead = arr0 - now_ts
-            if -30.0 <= dt_ahead <= 110.0:
-                avg_speed = 0.22 * direction
-                if len(mapped) >= 2 and mapped[1][2] > dep0:
-                    est = (mapped[1][0] - d0) / max(10.0, mapped[1][2] - dep0)
-                    avg_speed = max(-2.0, min(2.0, est))
-                est_dist = max(0.0, min(track.total_len, d0 - avg_speed * max(0.0, dt_ahead)))
-                placed = LiveTrainSample(
-                    trip_id=trip_id,
-                    route=route,
-                    dist=est_dist,
-                    speed=0.0 if dt_ahead <= 0.0 else avg_speed,
-                    direction=direction,
-                    dwelling=(dt_ahead <= 4.0),
-                    stop_id=sid0,
-                    next_stop_id=sid0,
-                    eta_sec=max(0.0, dt_ahead),
-                )
+        # If the first mapped stop is still ahead of now_ts, prepend a smooth leading leg
+        leading_synthetic = False
+        if dt_ahead > 1.0:
+            default_mag = 0.11 if track.is_express_route else 0.075
+            est_spd = default_mag * direction
+            if len(mapped) >= 2:
+                span_t = float(mapped[1][2]) - float(mapped[0][3])
+                if span_t >= 8.0:
+                    seg_spd = (float(mapped[1][0]) - float(mapped[0][0])) / span_t
+                    if abs(seg_spd) > 0.015:
+                        est_spd = max(-0.35, min(0.35, seg_spd))
+            est_dist = max(0.0, min(track.total_len, float(mapped[0][0]) - est_spd * dt_ahead))
+            mapped.insert(0, [est_dist, '', now_ts, now_ts])
+            leading_synthetic = True
 
-        if placed is not None:
-            seen_trips.add(trip_id)
-            samples.append(placed)
+        # Keep only the active leg + upcoming stops (~15 minutes ahead is plenty)
+        sched_list: list[tuple[float, str, float, float]] = []
+        for idx, entry in enumerate(mapped):
+            # Drop stops far behind us except the immediately preceding stop needed for interpolation
+            if idx + 1 < len(mapped) and float(mapped[idx + 1][2]) < now_ts - 5.0:
+                continue
+            sched_list.append((float(entry[0]), str(entry[1]), float(entry[2]), float(entry[3])))
+            if len(sched_list) >= 12 and float(entry[2]) > now_ts + 600.0:
+                break
+
+        if not sched_list:
+            continue
+
+        schedule = tuple(sched_list)
+        dist, speed, dwelling, cur_stop, next_stop, eta_sec = _eval_live_schedule(
+            schedule, now_ts, direction
+        )
+        seen_trips.add(trip_id)
+        samples.append(
+            LiveTrainSample(
+                trip_id=trip_id,
+                route=route,
+                dist=dist,
+                speed=speed,
+                direction=direction,
+                dwelling=dwelling,
+                stop_id=cur_stop,
+                next_stop_id=next_stop,
+                eta_sec=eta_sec,
+                schedule=schedule,
+                leading_synthetic=leading_synthetic,
+            )
+        )
 
     return samples
 
@@ -1560,6 +1639,7 @@ class SubwayMap(Screensaver):
         self._pending_live_samples: list[LiveTrainSample] | None = None
         self._pending_live_ts: float = 0.0
         self._last_live_apply_ts: float = 0.0
+        self._feed_cache: dict[str, tuple[list[LiveTrainSample], float]] = {}
 
         # Camera director state:
         # 'overview' -> 'overview_pan' -> 'acquire' -> 'dive_in' -> 'closeup' -> 'pull_out'
@@ -1596,6 +1676,7 @@ class SubwayMap(Screensaver):
         self._rng = random.Random(int(time.time() * 1000) & 0xFFFFFFFF)
         self._sim_time = 0.0
         self._using_live = False
+        self._feed_cache.clear()
         self._spotlighted_trains.clear()
         self._spotlighted_stops.clear()
         self._arrival_ripples.clear()
@@ -1654,35 +1735,57 @@ class SubwayMap(Screensaver):
     # ------------------------------------------------------------------
     # Background Live MTA GTFS-Realtime Poller
     # ------------------------------------------------------------------
-    def _live_fetch_loop(self) -> None:
-        session = requests.Session()
-        session.headers.update({'User-Agent': 'pifi-subway-map/1.0'})
+    def _fetch_single_feed(self, url: str) -> list[LiveTrainSample] | None:
+        if self._stop_event.is_set():
+            return None
         try:
-            while not self._stop_event.is_set():
-                samples = self._fetch_all_feeds(session)
-                if samples and not self._stop_event.is_set():
-                    with self._live_lock:
-                        self._pending_live_samples = samples
-                        self._pending_live_ts = time.time()
-                self._stop_event.wait(self._update_interval)
-        finally:
-            session.close()
+            resp = requests.get(
+                url,
+                timeout=FETCH_TIMEOUT_SEC,
+                headers={'User-Agent': 'pifi-subway-map/1.0'},
+            )
+            if resp.status_code != 200 or not resp.content:
+                return None
+            # Guard against HTTP 200 XML/HTML error payloads (e.g. S3 NoSuchKey)
+            ct = resp.headers.get('Content-Type', '').lower()
+            if 'xml' in ct or 'html' in ct or resp.content[:1] == b'<':
+                self._logger.debug(f"MTA feed returned non-protobuf payload ({url})")
+                return None
+            feed: Any = gtfs_realtime_pb2.FeedMessage()
+            feed.ParseFromString(resp.content)
+            return parse_gtfs_feed_message(feed, time.time())
+        except Exception as exc:
+            self._logger.debug(f"MTA feed fetch skipped ({url}): {exc}")
+            return None
 
-    def _fetch_all_feeds(self, session: requests.Session) -> list[LiveTrainSample]:
-        all_samples: list[LiveTrainSample] = []
+    def _live_fetch_loop(self) -> None:
+        while not self._stop_event.is_set():
+            samples = self._fetch_all_feeds()
+            if samples and not self._stop_event.is_set():
+                with self._live_lock:
+                    self._pending_live_samples = samples
+                    self._pending_live_ts = time.time()
+            self._stop_event.wait(self._update_interval)
+
+    def _fetch_all_feeds(self) -> list[LiveTrainSample]:
+        """Fetch all official MTA GTFS-RT feeds in parallel with per-feed resilience."""
         now_ts = time.time()
+        with ThreadPoolExecutor(max_workers=len(MTA_FEED_URLS)) as pool:
+            futures = {pool.submit(self._fetch_single_feed, url): url for url in MTA_FEED_URLS}
+            for fut in as_completed(futures):
+                if self._stop_event.is_set():
+                    return []
+                url = futures[fut]
+                result = fut.result()
+                if result is not None:
+                    self._feed_cache[url] = (result, time.time())
+
+        # Combine fresh feeds + briefly cached feeds (if one feed had a transient hiccup)
+        all_samples: list[LiveTrainSample] = []
         for url in MTA_FEED_URLS:
-            if self._stop_event.is_set():
-                return []
-            try:
-                resp = session.get(url, timeout=FETCH_TIMEOUT_SEC)
-                if resp.status_code != 200 or not resp.content:
-                    continue
-                feed: Any = gtfs_realtime_pb2.FeedMessage()
-                feed.ParseFromString(resp.content)
-                all_samples.extend(parse_gtfs_feed_message(feed, now_ts))
-            except Exception as exc:
-                self._logger.debug(f"MTA feed fetch skipped ({url}): {exc}")
+            cached = self._feed_cache.get(url)
+            if cached is not None and (now_ts - cached[1]) <= LIVE_DATA_STALE_SEC:
+                all_samples.extend(cached[0])
         return all_samples
 
     def _consume_live_snapshot(self) -> None:
@@ -1702,46 +1805,74 @@ class SubwayMap(Screensaver):
                 self._init_synthetic_trains()
 
     def _apply_live_samples(self, samples: list[LiveTrainSample], snap_ts: float) -> None:
-        """Merge live GTFS-RT train samples smoothly into active TrainState list."""
-        del snap_ts
+        """Merge schedule-backed GTFS-RT samples smoothly without velocity spikes."""
         existing = {t.train_id: t for t in self._trains if t.is_live}
         merged: list[TrainState] = []
+        seen_ids: set[str] = set()
 
         for s in samples:
             track = ROUTE_TRACKS.get(s.route)
-            if track is None:
+            if track is None or s.trip_id in seen_ids:
                 continue
+            seen_ids.add(s.trip_id)
             prev = existing.get(s.trip_id)
             if prev is not None:
-                prev.target_dist = s.dist
-                prev.speed = s.speed
+                # If the new schedule starts with a back-extrapolated synthetic anchor
+                # ahead of the first mapped stop, anchor directly at prev.dist so the
+                # poll boundary has ZERO position jump and only adjusts glide speed!
+                new_sched = s.schedule
+                if s.leading_synthetic and len(new_sched) >= 2:
+                    next_d, _next_sid, next_arr, _next_dep = new_sched[1]
+                    dt_to_next = next_arr - snap_ts
+                    if dt_to_next > 3.0:
+                        rem_along = (next_d - prev.dist) * s.direction
+                        implied_spd = rem_along / dt_to_next
+                        if 0.0 <= rem_along <= 24.0 and implied_spd <= 0.48:
+                            new_sched = ((prev.dist, '', snap_ts, snap_ts),) + new_sched[1:]
+
+                prev.schedule = new_sched
                 prev.direction = s.direction
-                prev.dwelling = s.dwelling
-                prev.current_stop_id = s.stop_id
-                prev.next_stop_id = s.next_stop_id
-                prev.eta_sec = s.eta_sec
+                prev.last_seen_ts = snap_ts
                 merged.append(prev)
             else:
-                wx, wy, ux, uy = track.sample(s.dist, s.direction)
+                # Evaluate at current wall-clock time so newly discovered trains start right on schedule
+                now_ts = time.time()
+                if s.schedule:
+                    d0, spd0, dw0, cur_s, nxt_s, eta0 = _eval_live_schedule(
+                        s.schedule, now_ts, s.direction
+                    )
+                else:
+                    d0, spd0, dw0, cur_s, nxt_s, eta0 = (
+                        s.dist, s.speed, s.dwelling, s.stop_id, s.next_stop_id, s.eta_sec
+                    )
+                wx, wy, ux, uy = track.sample(d0, s.direction)
                 merged.append(
                     TrainState(
                         train_id=s.trip_id,
                         route=s.route,
-                        dist=s.dist,
-                        target_dist=s.dist,
-                        speed=s.speed,
+                        dist=d0,
+                        target_dist=d0,
+                        speed=spd0,
                         direction=s.direction,
                         wx=wx,
                         wy=wy,
                         ux=ux,
                         uy=uy,
-                        dwelling=s.dwelling,
-                        current_stop_id=s.stop_id,
-                        next_stop_id=s.next_stop_id,
-                        eta_sec=s.eta_sec,
+                        dwelling=dw0,
+                        current_stop_id=cur_s,
+                        next_stop_id=nxt_s,
+                        eta_sec=eta0,
                         is_live=True,
+                        schedule=s.schedule,
+                        cur_speed=spd0,
+                        last_seen_ts=snap_ts,
                     )
                 )
+
+        # Retain briefly missing trains for a short grace window so trips never flicker out
+        for tid, prev in existing.items():
+            if tid not in seen_ids and prev.schedule and (snap_ts - prev.last_seen_ts) < 30.0:
+                merged.append(prev)
 
         if merged:
             self._trains = merged
@@ -1865,6 +1996,7 @@ class SubwayMap(Screensaver):
             )
 
     def _update_live_trains(self, dt: float) -> None:
+        now_ts = time.time()
         for train in self._trains:
             track = ROUTE_TRACKS.get(train.route)
             if track is None:
@@ -1872,23 +2004,80 @@ class SubwayMap(Screensaver):
             if train.overtake_flash > 0.0:
                 train.overtake_flash = max(0.0, train.overtake_flash - dt * 1.45)
 
-            if train.eta_sec > 0.0 and train.eta_sec < 900.0:
-                train.eta_sec = max(0.0, train.eta_sec - dt)
+            was_dwelling = train.dwelling
 
-            # Dead-reckon smoothly along track + softly converge toward latest GTFS snapshot
-            train.target_dist = max(0.0, min(track.total_len, train.target_dist + train.speed * dt))
-            err = train.target_dist - train.dist
-            if abs(err) > 14.0:
-                train.dist = train.target_dist
+            if train.schedule:
+                sched_dist, sched_speed, sched_dwelling, cur_stop, next_stop, eta_sec = (
+                    _eval_live_schedule(train.schedule, now_ts, train.direction)
+                )
+                train.target_dist = sched_dist
+                train.current_stop_id = cur_stop
+                train.next_stop_id = next_stop
+                train.eta_sec = eta_sec
             else:
-                train.dist += err * min(1.0, dt * 2.5)
-            train.dist = max(0.0, min(track.total_len, train.dist))
+                if train.eta_sec > 0.0 and train.eta_sec < 900.0:
+                    train.eta_sec = max(0.0, train.eta_sec - dt)
+                train.target_dist = max(0.0, min(track.total_len, train.target_dist + train.speed * dt))
+                sched_dist = train.target_dist
+                sched_speed = train.speed
+                sched_dwelling = train.dwelling
+
+            err = sched_dist - train.dist
+            along_err = err * train.direction
+
+            if abs(err) > 28.0:
+                # Major trip reset / loop turnaround — snap cleanly
+                train.dist = sched_dist
+                train.cur_speed = sched_speed
+                train.speed = sched_speed
+                train.dwelling = sched_dwelling
+            else:
+                # Smooth, strictly rate-limited phase convergence:
+                # - Never rush at 20x speed when a GTFS update arrives
+                # - Never moonwalk backward when MTA pushes an ETA later
+                if sched_dwelling:
+                    if abs(err) <= 0.35:
+                        desired_speed = 0.0
+                        train.dwelling = True
+                    elif along_err > 0.35:
+                        # Gently finish braking into the station
+                        approach_spd = min(0.28, max(0.05, along_err * 0.16))
+                        desired_speed = approach_spd * train.direction
+                        train.dwelling = False
+                    else:
+                        # Slightly past stop — wait calmly rather than backing up
+                        desired_speed = 0.0
+                        train.dwelling = True
+                else:
+                    train.dwelling = False
+                    base_mag = abs(sched_speed)
+                    if along_err >= 0.0:
+                        # Gentle catch-up boost capped near natural cruise speed
+                        boost = min(along_err * 0.08, max(0.08, base_mag * 0.45), 0.25)
+                        desired_mag = min(0.55, base_mag + boost)
+                    else:
+                        # Ahead of revised schedule — softly ease throttle until schedule catches up
+                        brake = min(0.75, (-along_err) * 0.18)
+                        desired_mag = base_mag * (1.0 - brake)
+                    desired_speed = desired_mag * train.direction
+
+                # C1 velocity low-pass filter guarantees smooth acceleration across every poll
+                train.cur_speed += (desired_speed - train.cur_speed) * min(1.0, dt * 2.2)
+                train.speed = train.cur_speed
+                train.dist = max(0.0, min(track.total_len, train.dist + train.cur_speed * dt))
+                if sched_dwelling and abs(sched_dist - train.dist) < 0.08 and abs(train.cur_speed) < 0.03:
+                    train.dist = sched_dist
+                    train.cur_speed = 0.0
+                    train.speed = 0.0
+
             train.wx, train.wy, train.ux, train.uy = track.sample(train.dist, train.direction)
 
-            # Check if this train just arrived at the spotlighted station
-            if train.next_stop_id and train.next_stop_id in track.stop_dist:
+            # Emit spotlight ripple cleanly when a train arrives at a named stop
+            if train.dwelling and not was_dwelling and train.current_stop_id:
+                self._emit_spotlight_ripple_if_matching(train, train.current_stop_id)
+            elif train.next_stop_id and train.next_stop_id in track.stop_dist:
                 stop_d = track.stop_dist[train.next_stop_id]
-                if abs(train.dist - stop_d) <= 1.2 or train.dwelling:
+                if abs(train.dist - stop_d) <= 0.85 or train.dwelling:
                     self._emit_spotlight_ripple_if_matching(train, train.next_stop_id)
 
     def _update_synthetic_trains(self, dt: float) -> None:
@@ -2226,7 +2415,7 @@ class SubwayMap(Screensaver):
         for t in self._trains:
             if (self._sim_time - self._spotlighted_trains.get(t.train_id, -999.0)) < EVENT_SPOTLIGHT_COOLDOWN_SEC:
                 continue
-            if t.dwelling or abs(t.speed) < 0.06:
+            if t.dwelling or abs(t.speed) < 0.025:
                 continue
             track = ROUTE_TRACKS.get(t.route)
             if track is None:
@@ -2234,9 +2423,9 @@ class SubwayMap(Screensaver):
             rem = (track.total_len - t.dist) if t.direction > 0 else t.dist
             if rem < 8.0:
                 continue
-            # Favor geographic exploration across all boroughs — reward moving away from last POI!
+            # Favor geographic exploration across all boroughs + actively cruising trains!
             dist_from_last = math.hypot(t.wx - lx, t.wy - ly)
-            explore_weight = 1.0 + min(2.8, dist_from_last / 48.0)
+            explore_weight = (1.0 + min(2.8, dist_from_last / 48.0)) * (1.0 + min(2.2, abs(t.speed) * 10.0))
             # Gentle boost for Bronx / Upper Manhattan / outer Queens / South BK so all of NYC shines!
             if t.wy < 75.0 or t.wy > 210.0 or t.wx > 180.0:
                 explore_weight *= 1.45
