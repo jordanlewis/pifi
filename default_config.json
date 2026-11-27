@@ -733,6 +733,28 @@
                 "tick_sleep": 0.033,
             },
 
+            "seismograph": {
+
+                // Optional, boolean, default: true. Fetch live global earthquakes from USGS.
+                // Falls back to realistic synthetic tremors when offline or false.
+                "live_data": true,
+
+                // Optional, string. USGS GeoJSON earthquake feed URL.
+                "feed_url": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson",
+
+                // Optional, integer, default: 300. Seconds between USGS feed refreshes.
+                "update_interval": 300,
+
+                // Optional, string, default: "amber_drum". Visual theme: "amber_drum" or "paper_drum".
+                "theme": "amber_drum",
+
+                // Optional, float, default: 1.0. Multiplier for chart drum scroll speed.
+                "scroll_speed": 1.0,
+
+                // Optional, float, default: 0.033. How long to sleep between ticks, in seconds.
+                "tick_sleep": 0.033,
+            },
+
             "self_healing_squares": {
 
                 // Optional, float, default: 0.03. Tick sleep time.
