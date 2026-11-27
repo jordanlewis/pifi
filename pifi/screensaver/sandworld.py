@@ -52,6 +52,15 @@ _SKY_KEYFRAMES: tuple[
     (1.00, (12.0, 26.0, 76.0), (34.0, 68.0, 128.0), (192.0, 118.0, 82.0), 0.10, 0.85, 0.00),   # Wrap to Dawn
 )
 
+# Pre-converted float32 sky keyframe tuples (zero per-frame np.array allocations!)
+_SKY_KF_P: tuple[float, ...] = tuple(kf[0] for kf in _SKY_KEYFRAMES)
+_SKY_KF_TOP: tuple[np.ndarray, ...] = tuple(np.array(kf[1], dtype=np.float32) for kf in _SKY_KEYFRAMES)
+_SKY_KF_MID: tuple[np.ndarray, ...] = tuple(np.array(kf[2], dtype=np.float32) for kf in _SKY_KEYFRAMES)
+_SKY_KF_HOR: tuple[np.ndarray, ...] = tuple(np.array(kf[3], dtype=np.float32) for kf in _SKY_KEYFRAMES)
+_SKY_KF_STAR: tuple[float, ...] = tuple(kf[4] for kf in _SKY_KEYFRAMES)
+_SKY_KF_SUN: tuple[float, ...] = tuple(kf[5] for kf in _SKY_KEYFRAMES)
+_SKY_KF_MOON: tuple[float, ...] = tuple(kf[6] for kf in _SKY_KEYFRAMES)
+
 # Jewel blossom hues indexed by flower `life & 3`
 _FLOWER_COLORS = np.array(
     [
@@ -62,6 +71,89 @@ _FLOWER_COLORS = np.array(
     ],
     dtype=np.float32,
 )
+
+# Preallocated constant float32 render color vectors (zero per-frame allocations!)
+_STORM_TINT = np.array([16.0, 20.0, 36.0], dtype=np.float32)
+_SUN_RGB = np.array([255.0, 224.0, 146.0], dtype=np.float32)
+_MOON_RGB = np.array([222.0, 236.0, 255.0], dtype=np.float32)
+_STONE_RIM_ADD = np.array([18.0, 20.0, 18.0], dtype=np.float32)
+_STONE_WET_ADD = np.array([8.0, 26.0, 32.0], dtype=np.float32)
+_SOIL_RIM_ADD = np.array([28.0, 68.0, 24.0], dtype=np.float32)
+_OBS_VIOLET = np.array([204.0, 68.0, 255.0], dtype=np.float32)
+_OBS_HOT_CORE = np.array([248.0, 174.0, 255.0], dtype=np.float32)
+_OBS_RIM_ADD = np.array([26.0, 22.0, 44.0], dtype=np.float32)
+_WATER_SURF_ADD = np.array([34.0, 58.0, 32.0], dtype=np.float32)
+_FOAM_COL = np.array([224.0, 252.0, 255.0], dtype=np.float32)
+_LAVA_CRUST = np.array([212.0, 40.0, 12.0], dtype=np.float32)
+_LAVA_CORE = np.array([255.0, 220.0, 60.0], dtype=np.float32)
+_LAVA_SURF_ADD = np.array([24.0, 30.0, 10.0], dtype=np.float32)
+_PLANT_TIP_ADD = np.array([24.0, 36.0, 12.0], dtype=np.float32)
+_PLANT_TRUNK_ADD = np.array([28.0, 16.0, 8.0], dtype=np.float32)
+_CRYS_AMETHYST = np.array([224.0, 88.0, 255.0], dtype=np.float32)
+_CRYS_GLINT = np.array([248.0, 254.0, 255.0], dtype=np.float32)
+_FIRE_RED = np.array([218.0, 36.0, 10.0], dtype=np.float32)
+_FIRE_ORG = np.array([255.0, 140.0, 22.0], dtype=np.float32)
+_FIRE_HOT = np.array([255.0, 246.0, 160.0], dtype=np.float32)
+_EMBER_BASE = np.array([255.0, 206.0, 74.0], dtype=np.float32)
+_EMBER_ADD = np.array([40.0, 10.0, 0.0], dtype=np.float32)
+_CLOUD_STORM_TINT = np.array([54.0, 64.0, 92.0], dtype=np.float32)
+
+# Pre-scaled 1-pixel emissive glow colors (already multiplied by 0.44 spread factor!)
+_GLOW_LAVA_44 = np.array([112.0, 42.0, 6.0], dtype=np.float32) * np.float32(0.44)
+_GLOW_FIRE_44 = np.array([94.0, 40.0, 8.0], dtype=np.float32) * np.float32(0.44)
+_GLOW_EMBER_44 = np.array([62.0, 30.0, 6.0], dtype=np.float32) * np.float32(0.44)
+_GLOW_OBS_44 = np.array([64.0, 18.0, 88.0], dtype=np.float32) * np.float32(0.44)
+_GLOW_CRYS_CY_44 = np.array([14.0, 52.0, 64.0], dtype=np.float32) * np.float32(0.44)
+_GLOW_CRYS_AM_44 = np.array([56.0, 16.0, 68.0], dtype=np.float32) * np.float32(0.44)
+_LIGHTNING_FLASH_RGB = np.array([0.78, 0.90, 1.15], dtype=np.float32)
+_BOLT_CORE_RGB = np.array([242.0, 250.0, 255.0], dtype=np.float32)
+_BOLT_HALO_RGB = np.array([72.0, 168.0, 255.0], dtype=np.float32)
+
+# Fast 18-entry material boolean lookup tables for neighbor visibility checks
+_IS_ABOVE_EMPTY_LUT = np.array(
+    [m == MAT_EMPTY or m >= MAT_STEAM for m in range(_NUM_MATERIALS)],
+    dtype=np.bool_,
+)
+_IS_ABOVE_OPEN_LUT = np.array(
+    [m == MAT_EMPTY or m >= MAT_STEAM or m == MAT_WATER for m in range(_NUM_MATERIALS)],
+    dtype=np.bool_,
+)
+# Stone surface shading state indexed by above_mat: 0=normal, 1=sunlit rim, 2=wet under water
+_STONE_STATE_LUT = np.array(
+    [1 if (m == MAT_EMPTY or m >= MAT_STEAM) else (2 if m == MAT_WATER else 0) for m in range(_NUM_MATERIALS)],
+    dtype=np.intp,
+)
+# Materials simulated in the Pass-1 awake loop (EMPTY, STONE, OBSIDIAN, ICE, CRYSTAL, PLANT, and gases are handled in C or Pass 2!)
+_WAKE_LUT = bytes(
+    1 if m in (MAT_SOIL, MAT_ASH, MAT_SAND, MAT_SNOW, MAT_WATER, MAT_LAVA, MAT_SEED, MAT_FLOWER) else 0
+    for m in range(_NUM_MATERIALS)
+)
+
+# Pre-scaled water colors (0.86 opacity baked in to save a full multiply per frame!)
+_WATER_SURF_ADD_86 = _WATER_SURF_ADD * np.float32(0.86)
+_FOAM_COL_86 = _FOAM_COL * np.float32(0.86)
+
+# 256-entry life-indexed float32 lookup tables (eliminates per-frame astype/clip/where!)
+_LIFE_F32 = np.arange(256, dtype=np.float32)
+_STEAM_ALPHA_LUT = np.clip(_LIFE_F32 / np.float32(38.0), 0.18, 0.78)[:, np.newaxis].astype(np.float32)
+_STEAM_INV_ALPHA_LUT = (np.float32(1.0) - _STEAM_ALPHA_LUT).astype(np.float32)
+_CLOUD_ALPHA_LUT = np.clip(np.float32(0.58) + _LIFE_F32 / np.float32(240.0), 0.58, 0.88)[:, np.newaxis].astype(np.float32)
+_CLOUD_INV_ALPHA_LUT = (np.float32(1.0) - _CLOUD_ALPHA_LUT).astype(np.float32)
+_FT_LUT = np.clip(_LIFE_F32 / np.float32(26.0), 0.0, 1.0)[:, np.newaxis]
+_FIRE_COLOR_LUT = np.where(
+    _FT_LUT < np.float32(0.5),
+    _FIRE_RED * (np.float32(1.0) - _FT_LUT * np.float32(2.0)) + _FIRE_ORG * (_FT_LUT * np.float32(2.0)),
+    _FIRE_ORG * (np.float32(1.0) - (_FT_LUT - np.float32(0.5)) * np.float32(2.0)) + _FIRE_HOT * ((_FT_LUT - np.float32(0.5)) * np.float32(2.0)),
+).astype(np.float32)
+_ET_LUT = np.clip(_LIFE_F32 / np.float32(24.0), 0.25, 1.0)[:, np.newaxis]
+_EMBER_COLOR_LUT = (_EMBER_BASE * _ET_LUT + _EMBER_ADD).astype(np.float32)
+_OBS_HEAT_LUT = np.clip(_LIFE_F32 / np.float32(84.0), 0.0, 1.0)[:, np.newaxis].astype(np.float32)
+_OBS_INV_HEAT_LUT = (np.float32(1.0) - _OBS_HEAT_LUT).astype(np.float32)
+_OBS_GLOW_COL_LUT = (
+    _OBS_VIOLET * (np.float32(1.0) - _OBS_HEAT_LUT * np.float32(0.45))
+    + _OBS_HOT_CORE * (_OBS_HEAT_LUT * np.float32(0.45))
+) * _OBS_HEAT_LUT
+_OBS_GLOW44_LUT = (_GLOW_OBS_44 * _OBS_HEAT_LUT).astype(np.float32)
 
 
 def _build_material_lut() -> np.ndarray:
@@ -184,6 +276,38 @@ def _build_material_lut() -> np.ndarray:
 
 
 _MATERIAL_LUT = _build_material_lut()
+_LUT_STONE = _MATERIAL_LUT[MAT_STONE]
+_LUT_OBSIDIAN = _MATERIAL_LUT[MAT_OBSIDIAN]
+_LUT_SOIL = _MATERIAL_LUT[MAT_SOIL]
+_LUT_ASH = _MATERIAL_LUT[MAT_ASH]
+_LUT_SAND = _MATERIAL_LUT[MAT_SAND]
+_LUT_SNOW = _MATERIAL_LUT[MAT_SNOW]
+_LUT_ICE = _MATERIAL_LUT[MAT_ICE]
+_LUT_CRYSTAL = _MATERIAL_LUT[MAT_CRYSTAL]
+_LUT_WATER = _MATERIAL_LUT[MAT_WATER]
+_LUT_WATER_86 = (_LUT_WATER * np.float32(0.86)).astype(np.float32)
+_LUT_ICE_84 = (_LUT_ICE * np.float32(0.84)).astype(np.float32)
+_LUT_SEED = _MATERIAL_LUT[MAT_SEED]
+_LUT_PLANT = _MATERIAL_LUT[MAT_PLANT]
+_LUT_STEAM = _MATERIAL_LUT[MAT_STEAM]
+_LUT_STEAM_84 = (_LUT_STEAM * np.float32(0.84)).astype(np.float32)
+_LUT_CLOUD = _MATERIAL_LUT[MAT_CLOUD]
+
+# Precomputed 16-entry soil shading LUT indexed by (moist << 3) | (rim << 2) | var
+_LUT_SOIL_SHADED = np.zeros((16, 3), dtype=np.float32)
+for _m_bit in (0, 1):
+    for _r_bit in (0, 1):
+        _base = _LUT_SOIL * (np.float32(0.84) if _m_bit else np.float32(1.0))
+        if _r_bit:
+            _base = _base * np.float32(0.70) + _SOIL_RIM_ADD
+        _s_off = (_m_bit << 3) | (_r_bit << 2)
+        _LUT_SOIL_SHADED[_s_off : _s_off + 4] = _base
+
+# Precomputed 12-entry plant shading LUT indexed by (state << 2) | var (0=normal, 1=tip, 2=trunk)
+_LUT_PLANT_SHADED = np.zeros((12, 3), dtype=np.float32)
+_LUT_PLANT_SHADED[0:4] = _LUT_PLANT
+_LUT_PLANT_SHADED[4:8] = _LUT_PLANT + _PLANT_TIP_ADD
+_LUT_PLANT_SHADED[8:12] = _LUT_PLANT * np.float32(0.68) + _PLANT_TRUNK_ADD
 
 
 class SandWorld(Screensaver):
@@ -250,28 +374,82 @@ class SandWorld(Screensaver):
         self.__var = bytearray(self.__size)
         self.__life = bytearray(self.__size)
         self.__updated = bytearray(self.__size)
+        self.__awake = bytearray(self.__size)
+        self.__awake_row = bytearray(h)
         self.__zero_bytes = bytes(self.__size)
         self.__stamp = 1
 
         self.__mat_view = np.frombuffer(self.__mat, dtype=np.uint8).reshape((h, w))
         self.__var_view = np.frombuffer(self.__var, dtype=np.uint8).reshape((h, w))
         self.__life_view = np.frombuffer(self.__life, dtype=np.uint8).reshape((h, w))
+        self.__mat_1d = self.__mat_view.ravel()
+        self.__var_1d = self.__var_view.ravel()
+        self.__life_1d = self.__life_view.ravel()
+
+        # Fast vectorized RNG seeded from Python random for deterministic reproducibility
+        self.__np_rng = np.random.default_rng(random.getrandbits(64))
 
         # Reusable float32 render & glow buffers (always mutated in-place!)
         self.__canvas = np.zeros((h, w, 3), dtype=np.float32)
+        self.__canvas_1d = self.__canvas.reshape((self.__size, 3))
+        self.__sky_cache = np.zeros((h, w, 3), dtype=np.float32)
+        self.__sky_cache_dirty = True
+        self.__cached_sky_phase = -1.0
+        self.__cached_storm = -1.0
+        self.__cached_hor_c = _SKY_KF_HOR[0]
+        self.__cached_star_vis = 0.0
         self.__glow = np.zeros((h, w, 3), dtype=np.float32)
+        self.__glow_1d = self.__glow.reshape((self.__size, 3))
         self.__sky_rows = np.zeros((h, 3), dtype=np.float32)
+        self.__above_1d = np.zeros(self.__size, dtype=np.uint8)
+        self.__below_1d = np.full(self.__size, MAT_STONE, dtype=np.uint8)
+
         # Map horizon gradient to ~76% of height so warm dawn/sunset glows cleanly behind cliffs!
         horizon_row = max(1.0, float(h - 1) * 0.76)
         self.__y_frac = np.clip(np.arange(h, dtype=np.float32) / horizon_row, 0.0, 1.0)
+        self.__sky_mid_idx = int(np.searchsorted(self.__y_frac, 0.5))
+        self.__sky_u_up = np.clip(self.__y_frac[: self.__sky_mid_idx] * 2.0, 0.0, 1.0)[:, np.newaxis].astype(np.float32)
+        self.__sky_inv_up = (1.0 - self.__sky_u_up).astype(np.float32)
+        self.__sky_u_lo = np.clip((self.__y_frac[self.__sky_mid_idx :] - 0.5) * 2.0, 0.0, 1.0)[:, np.newaxis].astype(np.float32)
+        self.__sky_inv_lo = (1.0 - self.__sky_u_lo).astype(np.float32)
+
+        self.__gx_1d = np.arange(w, dtype=np.float32)
+        self.__gy_1d = np.arange(h, dtype=np.float32)
         self.__gy, self.__gx = np.mgrid[0:h, 0:w].astype(np.float32)
+        self.__col_x_1d = np.tile(np.arange(w, dtype=np.int32), h)
+
+        # Precomputed celestial halo parameters
+        self.__sun_r_halo = max(3.0, min(w, h) * 0.16)
+        self.__sun_inv_r2 = np.float32(-1.0 / (self.__sun_r_halo * self.__sun_r_halo))
+        self.__sun_core_r = np.float32(1.50 if h >= 24 else 1.12)
+        self.__moon_r = max(2.2, min(w, h) * 0.11)
+        self.__moon_inv_r2 = np.float32(-1.0 / (self.__moon_r * self.__moon_r * 2.4))
+
+        # Precomputed per-pixel spatial phase fields (eliminates full-frame trig every tick!)
+        self.__water_phase_1d = (self.__gx * 0.55 + self.__gy * 0.85).astype(np.float32).ravel()
+        self.__foam_phase_1d = (self.__gy * 1.9 + self.__gx * 0.7).astype(np.float32).ravel()
+        self.__lava_phase_1d = (self.__gx * 0.8 + self.__gy * 0.6).astype(np.float32).ravel()
+        self.__crys_phase_1d = (self.__gx * 1.7 + self.__gy * 2.3).astype(np.float32).ravel()
 
         # Precomputed sedimentary stone strata shading (subtle tactile rock texture)
         strata = 0.90 + 0.14 * np.sin(self.__gy * 0.95 + np.sin(self.__gx * 0.22) * 1.1)
-        self.__strata_shade = strata[:, :, np.newaxis].astype(np.float32)
+        self.__strata_1d = strata.astype(np.float32).reshape((self.__size, 1))
+
+        # Cached static stone geometry for O(surface) stone rendering
+        self.__stone_dirty = True
+        self.__stone_idx = np.empty(0, dtype=np.intp)
+        self.__stone_base_rgb = np.empty((0, 3), dtype=np.float32)
+        self.__stone_surf_idx = np.empty(0, dtype=np.intp)
+        self.__stone_surf_variants = np.empty((3, 0, 3), dtype=np.float32)
+        self.__stone_surf_arange = np.empty(0, dtype=np.intp)
 
         # Carefully calibrated ecological capacity budgets (prevents basin flooding or mud!)
         self.__cloud_ceiling = max(2, min(5, int(round(h * 0.15))))
+        self.__cloud_rows = min(h, self.__cloud_ceiling + 2)
+        self.__cloud_slice_end = self.__cloud_rows * w
+        self.__cloud_nb = np.zeros((self.__cloud_rows, w), dtype=np.bool_)
+        self.__plant_y0 = self.__cloud_ceiling + 3
+        self.__plant_can_up = np.zeros((max(1, h - self.__plant_y0), w), dtype=np.bool_)
         self.__lake_crest_y = max(4, int(round(h * 0.69)))  # ~y=22 on H=32 (keeps garden dry!)
         self.__target_water = max(26, int(round(self.__size * 0.068)))   # ~140 on 64x32
         self.__max_water = max(38, int(round(self.__size * 0.088)))      # ~180 on 64x32
@@ -280,26 +458,36 @@ class SandWorld(Screensaver):
         self.__max_sand = max(30, int(round(self.__size * 0.075)))       # ~154 on 64x32
         self.__max_snow = max(22, int(round(self.__size * 0.055)))       # ~112 on 64x32
 
-        # Ambient background starfield (only drawn on MAT_EMPTY sky pixels at night)
-        self.__stars: list[tuple[int, int, float, float, float, tuple[float, float, float]]] = []
+        # Ambient background starfield (vectorized flat arrays, unique pixels)
         n_stars = max(10, int(w * h / 68))
+        star_idxs: list[int] = []
+        star_base_tints: list[tuple[float, float, float]] = []
+        star_phases: list[float] = []
+        star_spds: list[float] = []
+        seen_stars: set[int] = set()
+        max_sy = max(1, int(h * 0.66))
         for _ in range(n_stars):
             sx = random.randint(0, w - 1)
-            sy = random.randint(0, max(1, int(h * 0.66)))
+            sy = random.randint(0, max_sy)
+            s_flat = sy * w + sx
+            if s_flat in seen_stars:
+                continue
+            seen_stars.add(s_flat)
             tint = random.choice([
                 (230.0, 240.0, 255.0),
                 (255.0, 242.0, 214.0),
                 (192.0, 224.0, 255.0),
                 (255.0, 218.0, 232.0),
             ])
-            self.__stars.append((
-                sx,
-                sy,
-                random.uniform(0.32, 0.88),
-                random.uniform(0.0, 2.0 * math.pi),
-                random.uniform(1.3, 3.2),
-                tint,
-            ))
+            base_b = random.uniform(0.32, 0.88)
+            star_idxs.append(s_flat)
+            star_base_tints.append((tint[0] * base_b, tint[1] * base_b, tint[2] * base_b))
+            star_phases.append(random.uniform(0.0, 2.0 * math.pi))
+            star_spds.append(random.uniform(1.3, 3.2))
+        self.__star_idx = np.array(star_idxs, dtype=np.intp)
+        self.__star_base_tint = np.array(star_base_tints, dtype=np.float32)
+        self.__star_phase = np.array(star_phases, dtype=np.float32)
+        self.__star_spd = np.array(star_spds, dtype=np.float32)
 
         # Geological layout & Nature Director state
         self.__layout_index = 0
@@ -331,8 +519,9 @@ class SandWorld(Screensaver):
         self.__lava_budget = 0
         self.__crystal_phase = 0
 
-        # Cached material counts updated once per tick
-        self.__counts = [0] * _NUM_MATERIALS
+        # Cached material counts updated once per tick (and kept live by __set_cell)
+        self.__counts: list[int] = [0] * _NUM_MATERIALS
+        self.__counts[MAT_EMPTY] = self.__size
 
         # Build the iconic initial landscape (Layout 0: Emerald Waterfall & Volcanic Cove)
         self.__build_landscape(0)
@@ -343,12 +532,42 @@ class SandWorld(Screensaver):
     # SCULPTED PROCEDURAL LANDSCAPES (4 DISTINCT GEOLOGICAL BIOMES)
     # ------------------------------------------------------------------
 
+    def __wake_cell(self, x: int, y: int):
+        w = self.__w
+        h = self.__h
+        mat = self.__mat
+        awake = self.__awake
+        awake_row = self.__awake_row
+        wake_lut = _WAKE_LUT
+        y0 = y - 1 if y > 0 else 0
+        y1 = y + 1 if y < h - 1 else h - 1
+        x0 = x - 1 if x > 0 else 0
+        x1 = x + 1 if x < w - 1 else w - 1
+        for wy in range(y0, y1 + 1):
+            wr = wy * w
+            any_w = 0
+            for wx in range(x0, x1 + 1):
+                ni = wr + wx
+                wk = wake_lut[mat[ni]]
+                if wk:
+                    awake[ni] = 1
+                    any_w = 1
+            if any_w:
+                awake_row[wy] = 1
+
     def __set_cell(self, x: int, y: int, mat: int, life: int = 0, var: int | None = None):
         if 0 <= x < self.__w and 0 <= y < self.__h:
             idx = y * self.__w + x
+            old = self.__mat[idx]
+            if old != mat:
+                self.__counts[old] -= 1
+                self.__counts[mat] += 1
+                if old == MAT_STONE or mat == MAT_STONE:
+                    self.__stone_dirty = True
             self.__mat[idx] = mat
             self.__life[idx] = life & 255
             self.__var[idx] = random.randint(0, 3) if var is None else (var & 3)
+            self.__wake_cell(x, y)
 
     def __fill_column_stone(self, x: int, y_top: int, y_bot: int | None = None):
         h = self.__h
@@ -422,6 +641,11 @@ class SandWorld(Screensaver):
         self.__var[:] = self.__zero_bytes
         self.__life[:] = self.__zero_bytes
         self.__updated[:] = self.__zero_bytes
+        self.__awake[:] = self.__zero_bytes
+        self.__awake_row[:] = bytes(h)
+        self.__counts = [0] * _NUM_MATERIALS
+        self.__counts[MAT_EMPTY] = self.__size
+        self.__stone_dirty = True
 
         self.__layout_index = layout_idx % 4
         self.__spring_sources = []
@@ -806,8 +1030,17 @@ class SandWorld(Screensaver):
                         self.__set_cell(rx, ry, MAT_EMBER, life=random.randint(8, 16))
                 base_row = (h - 1) * w
                 for x in range(w):
-                    if mat[base_row + x] != MAT_EMPTY:
+                    m_base = mat[base_row + x]
+                    if m_base != MAT_EMPTY:
+                        self.__counts[m_base] -= 1
+                        self.__counts[MAT_EMPTY] += 1
+                        if m_base == MAT_STONE:
+                            self.__stone_dirty = True
                         mat[base_row + x] = MAT_EMPTY
+                if h >= 2:
+                    self.__awake[(h - 2) * w : h * w] = b'\x01' * (2 * w)
+                    self.__awake_row[h - 2] = 1
+                self.__awake_row[h - 1] = 1
                 if self.__tectonic_timer >= 1.35:
                     self.__build_landscape(self.__layout_index + 1)
                     for _ in range(16):
@@ -984,17 +1217,19 @@ class SandWorld(Screensaver):
         mat = self.__mat
         var = self.__var
         life = self.__life
+        mat_v = self.__mat_view
         max_y = min(self.__h - 1, self.__cloud_ceiling + 1)
 
         for y in range(max_y + 1):
+            xs = (mat_v[y] == MAT_CLOUD).nonzero()[0]
+            if not xs.size:
+                continue
             row = y * w
-            # Copy cloud pixels in this row into a small list before writing shifted positions
             clouds_in_row: list[tuple[int, int, int]] = []
-            for x in range(w):
+            for x in xs.tolist():
                 idx = row + x
-                if mat[idx] == MAT_CLOUD:
-                    clouds_in_row.append((x, var[idx], life[idx]))
-                    mat[idx] = MAT_EMPTY
+                clouds_in_row.append((x, var[idx], life[idx]))
+                mat[idx] = MAT_EMPTY
             for x, v, lv in clouds_in_row:
                 nx = (x + wind_dir) % w
                 ni = row + nx
@@ -1003,674 +1238,1080 @@ class SandWorld(Screensaver):
                     var[ni] = v
                     life[ni] = lv
                 else:
-                    # Keep in place if destination blocked
                     mat[row + x] = MAT_CLOUD
                     var[row + x] = v
                     life[row + x] = lv
 
     def __step_physics(self):
         w, h = self.__w, self.__h
+        w_m1, h_m1 = w - 1, h - 1
+        size = self.__size
         mat = self.__mat
         var = self.__var
         life = self.__life
         updated = self.__updated
+        awake = self.__awake
+        awake_row = self.__awake_row
+        mat_v = self.__mat_view
+        life_v = self.__life_view
+        mat_1d = self.__mat_1d
+        life_1d = self.__life_1d
+        counts = self.__counts
+        wake_lut = _WAKE_LUT
 
-        self.__stamp = (self.__stamp + 1) & 255
-        if self.__stamp == 0:
+        stamp = (self.__stamp + 1) & 255
+        if stamp == 0:
             updated[:] = self.__zero_bytes
-            self.__stamp = 1
-        stamp = self.__stamp
+            stamp = 1
+        self.__stamp = stamp
 
         tick = self.__tick_num
         ep = self.__epoch
         is_winter = (ep == 'winter') and (self.__epoch_elapsed < self.__epoch_duration * 0.74)
-        is_warm = (ep in ('bloom', 'sandstorm', 'volcano', 'wildfire', 'crystal'))
-        water_cnt = self.__counts[MAT_WATER]
-        water_over = water_cnt > self.__target_water
-        water_full = water_cnt > self.__max_water
-        sand_over = self.__counts[MAT_SAND] > int(self.__max_sand * 0.85)
+        is_warm = ep in ('bloom', 'sandstorm', 'volcano', 'wildfire', 'crystal')
+        water_cnt = counts[MAT_WATER]
+        target_water = self.__target_water
+        max_water = self.__max_water
+        max_crystals = self.__max_crystals
+        max_clouds_cap = int(self.__max_clouds * 1.25)
+        max_snow = self.__max_snow
+        water_over = water_cnt > target_water
+        water_full = water_cnt > max_water
+        sand_over = counts[MAT_SAND] > int(self.__max_sand * 0.85)
         cloud_ceil = self.__cloud_ceiling
         lake_crest_y = self.__lake_crest_y
         rnd = random.random
+        np_rng = self.__np_rng
+
+        def wake_src(ci: int, cy: int, cx: int) -> None:
+            """Wake Pass-1 neighbors above & beside a newly vacated cell (never wakes EMPTY/STONE/PLANT/GAS!)."""
+            if 0 < cx < w_m1 and cy > 0:
+                u = ci - w
+                m0 = wake_lut[mat[u - 1]]
+                m1 = wake_lut[mat[u]]
+                m2 = wake_lut[mat[u + 1]]
+                if m0 | m1 | m2:
+                    if m0:
+                        awake[u - 1] = 1
+                    if m1:
+                        awake[u] = 1
+                    if m2:
+                        awake[u + 1] = 1
+                    awake_row[cy - 1] = 1
+                s0 = wake_lut[mat[ci - 1]]
+                s2 = wake_lut[mat[ci + 1]]
+                if s0 | s2:
+                    if s0:
+                        awake[ci - 1] = 1
+                    if s2:
+                        awake[ci + 1] = 1
+                    awake_row[cy] = 1
+            else:
+                x0 = cx - 1 if cx > 0 else 0
+                x1 = cx + 1 if cx < w_m1 else w_m1
+                if cy > 0:
+                    ur = (cy - 1) * w
+                    any_u = 0
+                    for wx in range(x0, x1 + 1):
+                        ni = ur + wx
+                        if wake_lut[mat[ni]]:
+                            awake[ni] = 1
+                            any_u = 1
+                    if any_u:
+                        awake_row[cy - 1] = 1
+                cr = cy * w
+                any_c = 0
+                for wx in range(x0, x1 + 1):
+                    ni = cr + wx
+                    if ni != ci and wake_lut[mat[ni]]:
+                        awake[ni] = 1
+                        any_c = 1
+                if any_c:
+                    awake_row[cy] = 1
+
+        def wake3(ci: int, cy: int, cx: int) -> None:
+            """Wake all Pass-1 cells in a 3x3 neighborhood (filtered by _WAKE_LUT)."""
+            if 0 < cx < w_m1 and 0 < cy < h_m1:
+                u = ci - w
+                m0 = wake_lut[mat[u - 1]]
+                m1 = wake_lut[mat[u]]
+                m2 = wake_lut[mat[u + 1]]
+                if m0 | m1 | m2:
+                    if m0:
+                        awake[u - 1] = 1
+                    if m1:
+                        awake[u] = 1
+                    if m2:
+                        awake[u + 1] = 1
+                    awake_row[cy - 1] = 1
+                c0 = wake_lut[mat[ci - 1]]
+                c1 = wake_lut[mat[ci]]
+                c2 = wake_lut[mat[ci + 1]]
+                if c0 | c1 | c2:
+                    if c0:
+                        awake[ci - 1] = 1
+                    if c1:
+                        awake[ci] = 1
+                    if c2:
+                        awake[ci + 1] = 1
+                    awake_row[cy] = 1
+                d = ci + w
+                d0 = wake_lut[mat[d - 1]]
+                d1 = wake_lut[mat[d]]
+                d2 = wake_lut[mat[d + 1]]
+                if d0 | d1 | d2:
+                    if d0:
+                        awake[d - 1] = 1
+                    if d1:
+                        awake[d] = 1
+                    if d2:
+                        awake[d + 1] = 1
+                    awake_row[cy + 1] = 1
+            else:
+                y0 = cy - 1 if cy > 0 else 0
+                y1 = cy + 1 if cy < h_m1 else h_m1
+                x0 = cx - 1 if cx > 0 else 0
+                x1 = cx + 1 if cx < w_m1 else w_m1
+                for wy in range(y0, y1 + 1):
+                    wr = wy * w
+                    any_w = 0
+                    for wx in range(x0, x1 + 1):
+                        ni = wr + wx
+                        if wake_lut[mat[ni]]:
+                            awake[ni] = 1
+                            any_w = 1
+                    if any_w:
+                        awake_row[wy] = 1
+
+        def wake3_idx(ci: int) -> None:
+            cy, cx = divmod(ci, w)
+            wake3(ci, cy, cx)
 
         # Cohesive cloud breeze drift every 8 ticks (keeps clouds crisp & fluffy!)
         wind_dir = 1 if (math.sin(self.__time * 0.14) >= -0.25) else -1
-        if (tick % 8) == 0 and self.__counts[MAT_CLOUD] > 0:
+        if (tick & 7) == 0 and counts[MAT_CLOUD] > 0:
             self.__shift_clouds_cohesively(wind_dir)
 
-        # --- PASS 1: BOTTOM-TO-TOP (solids, granular, liquids, flora) ---
-        for y in range(h - 1, -1, -1):
-            row = y * w
-            left_to_right = ((y + tick) & 1) == 0
-            x_iter = range(w) if left_to_right else range(w - 1, -1, -1)
+        has_lava = counts[MAT_LAVA] > 0
+        has_fire = counts[MAT_FIRE] > 0
+        has_heat = has_lava or has_fire or counts[MAT_EMBER] > 0
+        has_active_gas = (counts[MAT_STEAM] + counts[MAT_FIRE] + counts[MAT_EMBER]) > 0
+        plant_cap = size // 10
 
-            for x in x_iter:
-                idx = row + x
-                m = mat[idx]
-                if m <= 1 or m >= 14 or updated[idx] == stamp:
-                    continue
+        # --- VECTORIZED C-SPEED BACKGROUND PHYSICS (static/slow-stochastic materials) ---
 
-                # --- OBSIDIAN: cool down radiant violet sheen ---
-                if m == MAT_OBSIDIAN:
-                    lv = life[idx]
-                    if lv > 0:
-                        life[idx] = lv - 1
-                    continue
+        # 1. OBSIDIAN: cool down radiant violet sheen
+        if counts[MAT_OBSIDIAN]:
+            obs_hot = (mat_1d == MAT_OBSIDIAN) & (life_1d > 0)
+            if obs_hot.any():
+                life_1d[obs_hot] -= 1
 
-                # --- SAND: golden granular physics (45 deg dunes, sinks in water!) ---
-                if m == MAT_SAND:
-                    # Subtle compaction of deeply buried excess sand so lake bed never fills solid
-                    if sand_over and ep != 'sandstorm' and y >= h - 4 and mat[idx - w] == MAT_SAND and rnd() < 0.008:
-                        mat[idx] = MAT_EMPTY
-                        continue
+        # 2. SAND: subtle deep compaction so lake bed never fills solid
+        if sand_over and ep != 'sandstorm' and counts[MAT_SAND] and h >= 5:
+            y_b = h - 4
+            b0 = y_b * w
+            c_idx = ((mat_1d[b0:] == MAT_SAND) & (mat_1d[b0 - w : size - w] == MAT_SAND)).nonzero()[0]
+            if c_idx.size:
+                hits = c_idx[np_rng.random(c_idx.size, dtype=np.float32) < np.float32(0.008)]
+                if hits.size:
+                    for off in hits.tolist():
+                        ci = b0 + off
+                        mat[ci] = MAT_EMPTY
+                        wake3_idx(ci)
 
-                    if y < h - 1:
-                        below = idx + w
-                        bm = mat[below]
-                        if bm == MAT_EMPTY or bm >= 14:
-                            mat[below] = MAT_SAND
-                            var[below] = var[idx]
-                            life[below] = 0
-                            mat[idx] = MAT_EMPTY
-                            updated[below] = stamp
+        # 3. SOIL: spontaneous lush rebirth on moist surface soil with open sky above
+        if not is_winter and counts[MAT_SOIL] and counts[MAT_PLANT] < (size // 14) and h > cloud_ceil + 3:
+            y0 = cloud_ceil + 3
+            s0 = y0 * w
+            c_idx = (
+                (mat_1d[s0:] == MAT_SOIL)
+                & (life_1d[s0:] > 0)
+                & (mat_1d[s0 - w : size - w] == MAT_EMPTY)
+            ).nonzero()[0]
+            if c_idx.size:
+                hits = c_idx[np_rng.random(c_idx.size, dtype=np.float32) < np.float32(0.0022)]
+                if hits.size:
+                    for off in hits.tolist():
+                        ni = s0 + off - w
+                        mat[ni] = MAT_PLANT
+                        var[ni] = int(rnd() * 4.0)
+                        life[ni] = 8 + int(rnd() * 7.0)
+                        updated[ni] = stamp
+
+        # 4. ASH: spontaneous fertile rebirth into soil + lush sprout
+        if not is_winter and counts[MAT_ASH] and h > cloud_ceil + 3:
+            y0 = cloud_ceil + 3
+            s0 = y0 * w
+            c_idx = ((mat_1d[s0:] == MAT_ASH) & (mat_1d[s0 - w : size - w] == MAT_EMPTY)).nonzero()[0]
+            if c_idx.size:
+                hits = c_idx[np_rng.random(c_idx.size, dtype=np.float32) < np.float32(0.006)]
+                if hits.size:
+                    for off in hits.tolist():
+                        ci = s0 + off
+                        ni = ci - w
+                        mat[ci] = MAT_SOIL
+                        life[ci] = 1
+                        mat[ni] = MAT_PLANT
+                        var[ni] = int(rnd() * 4.0)
+                        life[ni] = 10 + int(rnd() * 7.0)
+                        updated[ni] = stamp
+                        wake3_idx(ci)
+
+        # 5. PLANT: organic branching vines/trees blooming with pixel flowers (zero Pass-1 awake plants!)
+        if not is_winter and counts[MAT_PLANT] and counts[MAT_PLANT] < plant_cap and h > cloud_ceil + 3:
+            y0 = self.__plant_y0
+            ab_e = mat_v[y0 - 1 : h_m1] == MAT_EMPTY
+            can_up = self.__plant_can_up
+            np.copyto(can_up, ab_e)
+            if w >= 2:
+                can_up[:, 1:] |= ab_e[:, :-1]
+                can_up[:, :-1] |= ab_e[:, 1:]
+            p_off = ((mat_v[y0:] == MAT_PLANT) & (life_v[y0:] > 0) & can_up).ravel().nonzero()[0]
+            if p_off.size:
+                r_arr = np_rng.random(p_off.size, dtype=np.float32)
+                hit_pos = (r_arr < np.float32(0.065)).nonzero()[0]
+                if hit_pos.size:
+                    base_off = y0 * w
+                    for k in hit_pos.tolist():
+                        ci = base_off + int(p_off[k])
+                        if mat[ci] != MAT_PLANT or updated[ci] == stamp:
                             continue
-                        if bm == MAT_WATER and rnd() < 0.72:
-                            mat[below] = MAT_SAND
-                            mat[idx] = MAT_WATER
-                            var[below], var[idx] = var[idx], var[below]
-                            life[below], life[idx] = 0, life[below]
-                            updated[below] = stamp
-                            updated[idx] = stamp
+                        lv = life[ci]
+                        if lv <= 0:
                             continue
-                        d1 = -1 if ((x + y + tick) & 1) == 0 else 1
-                        for dx in (d1, -d1):
-                            nx = x + dx
-                            if 0 <= nx < w:
-                                ni = below + dx
-                                nm = mat[ni]
-                                if nm == MAT_EMPTY or nm >= 14:
-                                    mat[ni] = MAT_SAND
-                                    var[ni] = var[idx]
-                                    life[ni] = 0
-                                    mat[idx] = MAT_EMPTY
-                                    updated[ni] = stamp
-                                    break
-                                if nm == MAT_WATER and rnd() < 0.45:
-                                    mat[ni] = MAT_SAND
-                                    mat[idx] = MAT_WATER
-                                    var[ni], var[idx] = var[idx], var[ni]
-                                    life[ni], life[idx] = 0, life[ni]
-                                    updated[ni] = stamp
-                                    updated[idx] = stamp
-                                    break
-                    continue
-
-                # --- SOIL: cohesive fertile loam ---
-                if m == MAT_SOIL:
-                    if y < h - 1:
-                        below = idx + w
-                        bm = mat[below]
-                        if bm == MAT_EMPTY or bm >= 14:
-                            mat[below] = MAT_SOIL
-                            var[below] = var[idx]
-                            life[below] = life[idx]
-                            mat[idx] = MAT_EMPTY
-                            updated[below] = stamp
-                            continue
-                        if bm == MAT_WATER and rnd() < 0.50:
-                            mat[below] = MAT_SOIL
-                            mat[idx] = MAT_WATER
-                            var[below], var[idx] = var[idx], var[below]
-                            life[below] = 1
-                            updated[below] = stamp
-                            updated[idx] = stamp
-                            continue
-                        if rnd() < 0.25:
-                            d1 = -1 if ((x + tick) & 1) == 0 else 1
-                            nx = x + d1
-                            if 0 <= nx < w:
-                                ni = below + d1
-                                if mat[ni] == MAT_EMPTY:
-                                    mat[ni] = MAT_SOIL
-                                    var[ni] = var[idx]
-                                    life[ni] = life[idx]
-                                    mat[idx] = MAT_EMPTY
-                                    updated[ni] = stamp
-                                    continue
-                    # Spontaneous lush rebirth on moist soil with open sky above
-                    if y > cloud_ceil + 2 and mat[idx - w] == MAT_EMPTY:
-                        moist = life[idx] > 0
-                        if not moist:
-                            if (x > 0 and mat[idx - 1] == MAT_WATER) or (x < w - 1 and mat[idx + 1] == MAT_WATER):
-                                life[idx] = 1
-                                moist = True
-                        if moist and not is_winter and self.__counts[MAT_PLANT] < (self.__size // 14) and rnd() < 0.0022:
-                            mat[idx - w] = MAT_PLANT
-                            var[idx - w] = random.randint(0, 3)
-                            life[idx - w] = random.randint(8, 14)
-                            updated[idx - w] = stamp
-                    continue
-
-                # --- ASH: light drifting fertilizing powder ---
-                if m == MAT_ASH:
-                    if y < h - 1:
-                        below = idx + w
-                        bm = mat[below]
-                        if bm == MAT_EMPTY and rnd() < 0.72:
-                            drift = 0
-                            if rnd() < 0.28:
-                                d = -1 if rnd() < 0.5 else 1
-                                if 0 <= x + d < w and mat[below + d] == MAT_EMPTY:
-                                    drift = d
-                            ni = below + drift
-                            mat[ni] = MAT_ASH
-                            var[ni] = var[idx]
-                            mat[idx] = MAT_EMPTY
-                            updated[ni] = stamp
-                            continue
-                        if bm == MAT_WATER:
-                            mat[idx] = MAT_SOIL
-                            life[idx] = 1
-                            continue
-                        d1 = -1 if ((x + tick) & 1) == 0 else 1
-                        for dx in (d1, -d1):
-                            nx = x + dx
-                            if 0 <= nx < w and mat[below + dx] == MAT_EMPTY:
-                                ni = below + dx
-                                mat[ni] = MAT_ASH
-                                var[ni] = var[idx]
-                                mat[idx] = MAT_EMPTY
-                                updated[ni] = stamp
-                                break
-                    if y > cloud_ceil + 2 and mat[idx - w] == MAT_EMPTY and not is_winter and rnd() < 0.006:
-                        mat[idx] = MAT_SOIL
-                        life[idx] = 1
-                        mat[idx - w] = MAT_PLANT
-                        var[idx - w] = random.randint(0, 3)
-                        life[idx - w] = random.randint(10, 16)
-                        updated[idx - w] = stamp
-                    continue
-
-                # --- SNOW: gentle fluttering winter powder that melts cleanly after winter ---
-                if m == MAT_SNOW:
-                    melted = False
-                    if y > 0 and mat[idx - w] in (MAT_FIRE, MAT_EMBER, MAT_LAVA):
-                        melted = True
-                    elif y < h - 1 and mat[idx + w] in (MAT_FIRE, MAT_LAVA):
-                        melted = True
-                    elif (x > 0 and mat[idx - 1] in (MAT_FIRE, MAT_LAVA)) or (x < w - 1 and mat[idx + 1] in (MAT_FIRE, MAT_LAVA)):
-                        melted = True
-                    if melted:
-                        mat[idx] = MAT_STEAM if rnd() < 0.65 else MAT_WATER
-                        life[idx] = 26 if mat[idx] == MAT_STEAM else 2
-                        continue
-
-                    if not is_winter:
-                        thaw_p = 0.042 if is_warm else 0.015
-                        if rnd() < thaw_p:
-                            mat[idx] = MAT_WATER if (water_cnt < self.__target_water and rnd() < 0.35) else MAT_EMPTY
-                            life[idx] = 2
-                            continue
-
-                    if y < h - 1:
-                        below = idx + w
-                        bm = mat[below]
-                        if bm == MAT_EMPTY:
-                            if rnd() < 0.50:
-                                drift = 0
-                                if rnd() < 0.36:
-                                    d = -1 if rnd() < 0.5 else 1
-                                    if 0 <= x + d < w and mat[below + d] == MAT_EMPTY:
-                                        drift = d
-                                ni = below + drift
-                                mat[ni] = MAT_SNOW
-                                var[ni] = var[idx]
-                                life[ni] = life[idx]
-                                mat[idx] = MAT_EMPTY
-                                updated[ni] = stamp
-                            continue
-                        if bm == MAT_WATER:
-                            # Delicate lacy frost on cold water, not a solid thick wall
-                            if is_winter and rnd() < 0.22:
-                                mat[idx] = MAT_ICE
-                                life[idx] = 90
-                            else:
-                                mat[idx] = MAT_EMPTY
-                            continue
-                        if bm == MAT_ICE and y > 1 and mat[idx - w] == MAT_SNOW:
-                            # Keep snow over lake ice a delicate 1px dusting
-                            mat[idx] = MAT_EMPTY
-                            continue
-                        if rnd() < 0.42:
-                            d1 = -1 if ((x + tick) & 1) == 0 else 1
-                            for dx in (d1, -d1):
-                                nx = x + dx
-                                if 0 <= nx < w and mat[below + dx] == MAT_EMPTY:
-                                    ni = below + dx
-                                    mat[ni] = MAT_SNOW
-                                    var[ni] = var[idx]
-                                    life[ni] = life[idx]
-                                    mat[idx] = MAT_EMPTY
-                                    updated[ni] = stamp
-                                    break
-                    continue
-
-                # --- ICE: translucent frosted water ---
-                if m == MAT_ICE:
-                    hot = (
-                        (y > 0 and mat[idx - w] in (MAT_FIRE, MAT_LAVA))
-                        or (y < h - 1 and mat[idx + w] in (MAT_FIRE, MAT_LAVA))
-                        or (x > 0 and mat[idx - 1] in (MAT_FIRE, MAT_LAVA))
-                        or (x < w - 1 and mat[idx + 1] in (MAT_FIRE, MAT_LAVA))
-                    )
-                    if hot:
-                        mat[idx] = MAT_WATER
-                        life[idx] = 2 | _WATER_FOAM_BIT
-                        continue
-                    if not is_winter and rnd() < (0.032 if is_warm else 0.012):
-                        mat[idx] = MAT_WATER if water_cnt < self.__max_water else MAT_EMPTY
-                        life[idx] = 2
-                    continue
-
-                # --- CRYSTAL: sparkling mineral spires ---
-                if m == MAT_CRYSTAL:
-                    if (
-                        (y > 0 and mat[idx - w] == MAT_LAVA)
-                        or (x > 0 and mat[idx - 1] == MAT_LAVA)
-                        or (x < w - 1 and mat[idx + 1] == MAT_LAVA)
-                    ):
-                        mat[idx] = MAT_OBSIDIAN
-                        life[idx] = 65
-                        continue
-                    energy = life[idx] >> 1
-                    hue_bit = life[idx] & 1
-                    if ep == 'crystal' and energy > 1 and self.__counts[MAT_CRYSTAL] < self.__max_crystals and rnd() < 0.065:
-                        dx = 0 if rnd() < 0.56 else (-1 if rnd() < 0.5 else 1)
-                        nx = x + dx
-                        ny = y - 1
-                        if 1 <= nx < w - 1 and ny > cloud_ceil + 2:
-                            ni = ny * w + nx
-                            if mat[ni] in (MAT_EMPTY, MAT_SNOW):
-                                adj_c = 0
-                                if mat[ni - 1] == MAT_CRYSTAL:
-                                    adj_c += 1
-                                if mat[ni + 1] == MAT_CRYSTAL:
-                                    adj_c += 1
-                                if adj_c == 0:
-                                    mat[ni] = MAT_CRYSTAL
-                                    var[ni] = random.randint(0, 3)
-                                    life[ni] = ((energy - 1) << 1) | hue_bit
-                                    life[idx] = (1 << 1) | hue_bit
-                                    updated[ni] = stamp
-                    elif ep in ('sandstorm', 'volcano') and rnd() < 0.004:
-                        mat[idx] = MAT_EMPTY
-                    continue
-
-                # --- WATER: shimmering cascading liquid with self-regulating lake level ---
-                if m == MAT_WATER:
-                    # 1. Check lava quenching (WATER + LAVA -> glowing OBSIDIAN + billowing STEAM plume!)
-                    quenched = False
-                    for ox, oy in ((0, 1), (-1, 0), (1, 0), (0, -1)):
-                        nx, ny = x + ox, y + oy
-                        if 0 <= nx < w and 0 <= ny < h:
-                            ni = ny * w + nx
-                            if mat[ni] == MAT_LAVA:
-                                # 62% forges glowing purple obsidian terrace; 38% boils violently into steam!
-                                if rnd() < 0.62:
-                                    mat[ni] = MAT_OBSIDIAN
-                                    var[ni] = random.randint(0, 3)
-                                    life[ni] = random.randint(72, 102)
-                                else:
-                                    mat[ni] = MAT_STEAM
-                                    life[ni] = random.randint(40, 64)
-                                mat[idx] = MAT_STEAM
-                                life[idx] = random.randint(42, 66)
-                                # Erupt a billowing plume of rising steam + occasional spark!
-                                for sx in (-1, 0, 1):
-                                    px = x + sx
-                                    py = y - 1
-                                    if 0 <= px < w and py > 0 and mat[py * w + px] == MAT_EMPTY:
-                                        if sx == 0 or rnd() < 0.65:
-                                            mat[py * w + px] = MAT_EMBER if (sx == 0 and rnd() < 0.22) else MAT_STEAM
-                                            life[py * w + px] = random.randint(28, 54)
-                                quenched = True
-                                break
-                            if mat[ni] == MAT_FIRE:
-                                mat[ni] = MAT_STEAM
-                                life[ni] = random.randint(24, 42)
-                    if quenched:
-                        continue
-
-                    # 2. Delicate winter frost on top-surface lake water (leaves sapphire water visible!)
-                    if is_winter and y >= lake_crest_y and mat[idx - w] == MAT_EMPTY and rnd() < 0.0052:
-                        mat[idx] = MAT_ICE
-                        var[idx] = random.randint(0, 3)
-                        life[idx] = 90
-                        continue
-
-                    # 3. Natural evaporation + aquifer seepage so lake NEVER floods garden hill!
-                    if y > 0 and mat[idx - w] == MAT_EMPTY:
-                        if water_full and y >= lake_crest_y - 1:
-                            if rnd() < 0.065:
-                                mat[idx] = MAT_STEAM if rnd() < 0.30 else MAT_EMPTY
-                                life[idx] = random.randint(28, 48)
-                                continue
-                        elif y >= lake_crest_y - 1:
-                            evap_p = 0.018 if water_over else 0.0018
-                            if is_winter:
-                                evap_p *= 0.25
-                            if rnd() < evap_p:
-                                mat[idx] = MAT_STEAM
-                                var[idx] = random.randint(0, 3)
-                                life[idx] = random.randint(34, 54)
-                                continue
-                    elif water_full and y >= h - 4 and rnd() < 0.028:
-                        mat[idx] = MAT_EMPTY
-                        continue
-
-                    lv = life[idx]
-                    cur_dir = -1 if (lv & _WATER_DIR_MASK) == 1 else 1
-
-                    # Waterfall splash spray mist when foaming falling water lands on the lake!
-                    if (
-                        (lv & _WATER_FOAM_BIT) != 0
-                        and y >= lake_crest_y - 1
-                        and y < h - 1
-                        and mat[idx + w] == MAT_WATER
-                        and y > 1
-                        and mat[idx - w] == MAT_EMPTY
-                        and rnd() < 0.14
-                    ):
-                        mat[idx - w] = MAT_STEAM
-                        var[idx - w] = random.randint(0, 3)
-                        life[idx - w] = random.randint(10, 18)
-
-                    # 4. Fall straight down (creates sparkling white-cyan waterfall foam!)
-                    if y < h - 1:
-                        below = idx + w
-                        bm = mat[below]
-                        if bm == MAT_EMPTY or bm == MAT_STEAM or bm == MAT_FIRE or bm == MAT_EMBER:
-                            if bm == MAT_FIRE:
-                                mat[idx] = MAT_STEAM
-                                life[idx] = 28
-                            else:
-                                mat[idx] = MAT_EMPTY
-                            mat[below] = MAT_WATER
-                            var[below] = var[idx]
-                            life[below] = (lv & _WATER_DIR_MASK) | _WATER_FOAM_BIT
-                            updated[below] = stamp
-                            continue
-
-                        # Diagonal cascade down-left / down-right
-                        moved = False
-                        for dx in (cur_dir, -cur_dir):
-                            nx = x + dx
-                            if 0 <= nx < w:
-                                ni = below + dx
-                                nm = mat[ni]
-                                if nm == MAT_EMPTY or nm == MAT_STEAM:
-                                    mat[ni] = MAT_WATER
-                                    var[ni] = var[idx]
-                                    life[ni] = (1 if dx < 0 else 2) | _WATER_FOAM_BIT
-                                    mat[idx] = MAT_EMPTY
-                                    updated[ni] = stamp
-                                    moved = True
-                                    break
-                        if moved:
-                            continue
-
-                    # 5. Horizontal liquid dispersion (up to 3 cells so pools level cleanly!)
-                    flowed = False
-                    for try_dir in (cur_dir, -cur_dir):
-                        best_nx = -1
-                        for step in range(1, 4):
-                            nx = x + try_dir * step
-                            if nx < 0 or nx >= w:
-                                break
-                            nm = mat[row + nx]
-                            if nm == MAT_EMPTY or nm == MAT_STEAM:
-                                best_nx = nx
-                                if y < h - 1 and mat[row + w + nx] == MAT_EMPTY:
-                                    break
-                            else:
-                                break
-                        if best_nx >= 0:
-                            ni = row + best_nx
-                            mat[ni] = MAT_WATER
-                            var[ni] = var[idx]
-                            life[ni] = 1 if try_dir < 0 else 2
-                            mat[idx] = MAT_EMPTY
-                            updated[ni] = stamp
-                            flowed = True
-                            break
-                    if not flowed:
-                        life[idx] = lv & _WATER_DIR_MASK
-                    continue
-
-                # --- LAVA: sluggish incandescent molten magma ---
-                if m == MAT_LAVA:
-                    quenched = False
-                    for ox, oy in ((0, 1), (-1, 0), (1, 0), (0, -1)):
-                        nx, ny = x + ox, y + oy
-                        if 0 <= nx < w and 0 <= ny < h:
-                            ni = ny * w + nx
-                            nm = mat[ni]
-                            if nm == MAT_WATER:
-                                if rnd() < 0.62:
-                                    mat[idx] = MAT_OBSIDIAN
-                                    life[idx] = random.randint(74, 102)
-                                else:
-                                    mat[idx] = MAT_STEAM
-                                    life[idx] = random.randint(42, 66)
-                                mat[ni] = MAT_STEAM
-                                life[ni] = random.randint(42, 66)
-                                for sx in (-1, 0, 1):
-                                    px = nx + sx
-                                    py = ny - 1
-                                    if 0 <= px < w and py > 0 and mat[py * w + px] == MAT_EMPTY:
-                                        if sx == 0 or rnd() < 0.70:
-                                            mat[py * w + px] = MAT_STEAM
-                                            life[py * w + px] = random.randint(32, 56)
-                                quenched = True
-                                break
-                            if nm in (MAT_PLANT, MAT_FLOWER, MAT_SEED):
-                                mat[ni] = MAT_FIRE
-                                life[ni] = random.randint(20, 30)
-                            elif nm in (MAT_SNOW, MAT_ICE):
-                                mat[ni] = MAT_STEAM
-                                life[ni] = random.randint(28, 46)
-                    if quenched:
-                        continue
-
-                    # Hot lava resting near freshly quenched obsidian boils steam & tosses embers!
-                    if y > 1 and mat[idx - w] == MAT_EMPTY:
-                        over_obs = y < h - 1 and mat[idx + w] == MAT_OBSIDIAN
-                        if over_obs and rnd() < 0.14:
-                            mat[idx - w] = MAT_STEAM
-                            var[idx - w] = random.randint(0, 3)
-                            life[idx - w] = random.randint(30, 52)
-                        elif rnd() < 0.055:
-                            mat[idx - w] = MAT_EMBER if rnd() < 0.55 else MAT_FIRE
-                            var[idx - w] = random.randint(0, 3)
-                            life[idx - w] = random.randint(14, 26)
-
-                    lv = life[idx]
-                    cool_step = 1 if (ep != 'volcano' or self.__lava_budget <= 0) else 0
-                    if lv <= cool_step:
-                        # Exposed volcanic crust cools into obsidian near slopes, or dissipates if over deep water
-                        mat[idx] = MAT_OBSIDIAN if rnd() < 0.65 else MAT_ASH
-                        life[idx] = random.randint(58, 86) if mat[idx] == MAT_OBSIDIAN else 0
-                        continue
-                    if cool_step and (tick & 1) == 0:
-                        life[idx] = lv - 1
-
-                    # Viscous flow (sluggish yet reliably reaches the lake down basalt steps!)
-                    if rnd() > 0.58:
-                        continue
-
-                    if y < h - 1:
-                        below = idx + w
-                        bm = mat[below]
-                        if bm == MAT_EMPTY or bm >= 14:
-                            mat[below] = MAT_LAVA
-                            var[below] = var[idx]
-                            life[below] = life[idx]
-                            mat[idx] = MAT_EMPTY
-                            updated[below] = stamp
-                            continue
-                        d1 = -1 if ((x + tick) & 1) == 0 else 1
-                        moved = False
-                        for dx in (d1, -d1):
-                            nx = x + dx
-                            if 0 <= nx < w:
-                                ni = below + dx
-                                if mat[ni] == MAT_EMPTY or mat[ni] >= 14:
-                                    mat[ni] = MAT_LAVA
-                                    var[ni] = var[idx]
-                                    life[ni] = life[idx]
-                                    mat[idx] = MAT_EMPTY
-                                    updated[ni] = stamp
-                                    moved = True
-                                    break
-                        if moved:
-                            continue
-
-                    # Lateral ooze (up to 2 px so lava spills cleanly off flat basalt steps!)
-                    d1 = -1 if ((x + y + tick) & 1) == 0 else 1
-                    for dx in (d1, -d1):
-                        best_nx = -1
-                        for step in (1, 2):
-                            nx = x + dx * step
-                            if 0 <= nx < w and mat[row + nx] == MAT_EMPTY:
-                                best_nx = nx
-                                if y < h - 1 and mat[row + w + nx] == MAT_EMPTY:
-                                    break
-                            else:
-                                break
-                        if best_nx >= 0:
-                            ni = row + best_nx
-                            mat[ni] = MAT_LAVA
-                            var[ni] = var[idx]
-                            life[ni] = life[idx]
-                            mat[idx] = MAT_EMPTY
-                            updated[ni] = stamp
-                            break
-                    continue
-
-                # --- SEED: falls from sky and germinates on fertile soil/ash ---
-                if m == MAT_SEED:
-                    if y < h - 1:
-                        below = idx + w
-                        bm = mat[below]
-                        if bm == MAT_EMPTY or bm == MAT_STEAM:
-                            mat[below] = MAT_SEED
-                            var[below] = var[idx]
-                            life[below] = life[idx]
-                            mat[idx] = MAT_EMPTY
-                            updated[below] = stamp
-                            continue
-                        if bm == MAT_WATER and rnd() < 0.65:
-                            mat[below] = MAT_SEED
-                            mat[idx] = MAT_WATER
-                            life[below], life[idx] = life[idx], life[below]
-                            updated[below] = stamp
-                            updated[idx] = stamp
-                            continue
-                        if bm in (MAT_SOIL, MAT_ASH):
-                            mat[idx] = MAT_PLANT
-                            var[idx] = random.randint(0, 3)
-                            life[idx] = random.randint(10, 16) if bm == MAT_ASH else random.randint(8, 13)
-                            if bm == MAT_ASH:
-                                mat[below] = MAT_SOIL
-                                life[below] = 1
-                            continue
-                        if bm == MAT_SAND and rnd() < 0.22:
-                            mat[idx] = MAT_PLANT
-                            life[idx] = random.randint(5, 9)
-                            continue
-                        d1 = -1 if ((x + tick) & 1) == 0 else 1
-                        nx = x + d1
-                        if 0 <= nx < w and mat[below + d1] == MAT_EMPTY:
-                            ni = below + d1
-                            mat[ni] = MAT_SEED
-                            life[ni] = life[idx]
-                            mat[idx] = MAT_EMPTY
-                            updated[ni] = stamp
-                        elif rnd() < 0.03:
-                            mat[idx] = MAT_EMPTY
-                    continue
-
-                # --- PLANT: organic branching vines/trees blooming with pixel flowers ---
-                if m == MAT_PLANT:
-                    lv = life[idx]
-                    if lv > 0 and not is_winter and y > cloud_ceil + 2:
+                        cy, cx = divmod(ci, w)
                         hydrated = (
-                            (y > 0 and mat[idx - w] == MAT_WATER)
-                            or (x > 0 and mat[idx - 1] == MAT_WATER)
-                            or (x < w - 1 and mat[idx + 1] == MAT_WATER)
+                            mat[ci - w] == MAT_WATER
+                            or (cx > 0 and mat[ci - 1] == MAT_WATER)
+                            or (cx < w_m1 and mat[ci + 1] == MAT_WATER)
                         )
-                        grow_p = 0.065 if hydrated else 0.018
-                        if rnd() < grow_p and self.__counts[MAT_PLANT] < (self.__size // 10):
-                            dx = 0 if rnd() < 0.58 else (-1 if rnd() < 0.5 else 1)
-                            nx = x + dx
-                            ny = y - 1
-                            if 1 <= nx < w - 1 and ny > cloud_ceil + 1:
+                        if not hydrated and float(r_arr[k]) >= 0.018:
+                            continue
+                        dx = 0 if rnd() < 0.58 else (-1 if rnd() < 0.5 else 1)
+                        nx = cx + dx
+                        ny = cy - 1
+                        if 1 <= nx < w_m1 and ny > cloud_ceil + 1:
+                            ni = ny * w + nx
+                            if mat[ni] == MAT_EMPTY:
+                                adj = (1 if mat[ni - 1] == MAT_PLANT else 0) + (1 if mat[ni + 1] == MAT_PLANT else 0)
+                                if adj <= 1:
+                                    if lv <= 2 or (lv <= 4 and rnd() < 0.38):
+                                        mat[ni] = MAT_FLOWER
+                                        var[ni] = int(rnd() * 4.0)
+                                        life[ni] = int(rnd() * 4.0)
+                                        life[ci] = 0
+                                    else:
+                                        mat[ni] = MAT_PLANT
+                                        var[ni] = int(rnd() * 4.0)
+                                        life[ni] = lv - 2
+                                        if lv >= 5 and rnd() < 0.44:
+                                            sx = cx + (-1 if dx >= 0 else 1)
+                                            if 1 <= sx < w_m1 and mat[cy * w + sx] == MAT_EMPTY:
+                                                mat[cy * w + sx] = MAT_PLANT
+                                                var[cy * w + sx] = int(rnd() * 4.0)
+                                                life[cy * w + sx] = max(1, lv - 4)
+                                        life[ci] = 0
+                                    updated[ni] = stamp
+
+        # 6. SNOW: gentle post-winter thaw
+        if not is_winter and counts[MAT_SNOW]:
+            s_idx = (mat_1d == MAT_SNOW).nonzero()[0]
+            if s_idx.size:
+                thaw_p = np.float32(0.042 if is_warm else 0.015)
+                hits = s_idx[np_rng.random(s_idx.size, dtype=np.float32) < thaw_p]
+                if hits.size:
+                    for ci in hits.tolist():
+                        mat[ci] = MAT_WATER if (water_cnt < target_water and rnd() < 0.35) else MAT_EMPTY
+                        life[ci] = 2
+                        wake3_idx(ci)
+
+        # 7. ICE: heat melting & post-winter thaw (100% handled here)
+        if counts[MAT_ICE] and (not is_winter or has_lava or has_fire):
+            i_idx = (mat_1d == MAT_ICE).nonzero()[0]
+            if i_idx.size:
+                if has_lava or has_fire:
+                    for ci in i_idx.tolist():
+                        cy, cx = divmod(ci, w)
+                        if (
+                            (cy > 0 and (mat[ci - w] == MAT_FIRE or mat[ci - w] == MAT_LAVA))
+                            or (cy < h_m1 and (mat[ci + w] == MAT_FIRE or mat[ci + w] == MAT_LAVA))
+                            or (cx > 0 and (mat[ci - 1] == MAT_FIRE or mat[ci - 1] == MAT_LAVA))
+                            or (cx < w_m1 and (mat[ci + 1] == MAT_FIRE or mat[ci + 1] == MAT_LAVA))
+                        ):
+                            mat[ci] = MAT_WATER
+                            life[ci] = 2 | _WATER_FOAM_BIT
+                            wake3(ci, cy, cx)
+                if not is_winter:
+                    ice_thaw_p = np.float32(0.032 if is_warm else 0.012)
+                    hits = i_idx[np_rng.random(i_idx.size, dtype=np.float32) < ice_thaw_p]
+                    if hits.size:
+                        for ci in hits.tolist():
+                            if mat[ci] == MAT_ICE:
+                                mat[ci] = MAT_WATER if water_cnt < max_water else MAT_EMPTY
+                                life[ci] = 2
+                                wake3_idx(ci)
+
+        # 8. CRYSTAL: sparkling mineral spire growth & sandstorm/volcano erosion
+        if counts[MAT_CRYSTAL]:
+            if ep == 'crystal' and counts[MAT_CRYSTAL] < max_crystals and h > cloud_ceil + 3:
+                y0 = cloud_ceil + 3
+                s0 = y0 * w
+                c_off = ((mat_1d[s0:] == MAT_CRYSTAL) & (life_1d[s0:] >= 4)).nonzero()[0]
+                if c_off.size:
+                    hits = c_off[np_rng.random(c_off.size, dtype=np.float32) < np.float32(0.065)]
+                    if hits.size:
+                        for off in hits.tolist():
+                            ci = s0 + off
+                            if mat[ci] != MAT_CRYSTAL:
+                                continue
+                            lv = life[ci]
+                            energy = lv >> 1
+                            if energy <= 1:
+                                continue
+                            hue_bit = lv & 1
+                            cy, cx = divmod(ci, w)
+                            dx = 0 if rnd() < 0.56 else (-1 if rnd() < 0.5 else 1)
+                            nx = cx + dx
+                            ny = cy - 1
+                            if 1 <= nx < w_m1 and ny > cloud_ceil + 2:
                                 ni = ny * w + nx
-                                if mat[ni] == MAT_EMPTY:
-                                    adj = 0
-                                    if mat[ni - 1] == MAT_PLANT:
-                                        adj += 1
-                                    if mat[ni + 1] == MAT_PLANT:
-                                        adj += 1
-                                    if adj <= 1:
-                                        if lv <= 2 or (lv <= 4 and rnd() < 0.38):
-                                            mat[ni] = MAT_FLOWER
-                                            var[ni] = random.randint(0, 3)
-                                            life[ni] = random.randint(0, 3)
-                                            life[idx] = 0
-                                        else:
-                                            mat[ni] = MAT_PLANT
-                                            var[ni] = random.randint(0, 3)
-                                            life[ni] = lv - 2
-                                            if lv >= 5 and rnd() < 0.44:
-                                                sx = x + (-1 if dx >= 0 else 1)
-                                                if 1 <= sx < w - 1 and mat[row + sx] == MAT_EMPTY:
-                                                    mat[row + sx] = MAT_PLANT
-                                                    var[row + sx] = random.randint(0, 3)
-                                                    life[row + sx] = max(1, lv - 4)
-                                            life[idx] = 0
+                                if mat[ni] == MAT_EMPTY or mat[ni] == MAT_SNOW:
+                                    if mat[ni - 1] != MAT_CRYSTAL and mat[ni + 1] != MAT_CRYSTAL:
+                                        mat[ni] = MAT_CRYSTAL
+                                        var[ni] = int(rnd() * 4.0)
+                                        life[ni] = ((energy - 1) << 1) | hue_bit
+                                        life[ci] = (1 << 1) | hue_bit
                                         updated[ni] = stamp
-                    continue
+            elif ep == 'sandstorm' or ep == 'volcano':
+                c_idx = (mat_1d == MAT_CRYSTAL).nonzero()[0]
+                if c_idx.size:
+                    hits = c_idx[np_rng.random(c_idx.size, dtype=np.float32) < np.float32(0.004)]
+                    if hits.size:
+                        for ci in hits.tolist():
+                            mat[ci] = MAT_EMPTY
+                            wake3_idx(ci)
 
-                # --- FLOWER: stays nested on plant crown; drops gently if plant burns ---
-                if m == MAT_FLOWER:
-                    has_support = (
-                        (y < h - 1 and mat[idx + w] in (MAT_PLANT, MAT_SOIL, MAT_STONE))
-                        or (x > 0 and mat[idx - 1] == MAT_PLANT)
-                        or (x < w - 1 and mat[idx + 1] == MAT_PLANT)
-                    )
-                    if not has_support:
-                        if y < h - 1 and mat[idx + w] == MAT_EMPTY:
-                            mat[idx + w] = MAT_FLOWER
-                            life[idx + w] = life[idx]
-                            mat[idx] = MAT_EMPTY
-                            updated[idx + w] = stamp
-                        elif rnd() < 0.15:
-                            mat[idx] = MAT_SEED
-                            life[idx] = 10
-                    continue
+        # 9. WATER: winter surface frost, natural lake evaporation, & deep aquifer seepage
+        if counts[MAT_WATER]:
+            y_s = max(1, min(h_m1, lake_crest_y - 1))
+            s0 = y_s * w
+            s_off = ((mat_1d[s0:] == MAT_WATER) & (mat_1d[s0 - w : size - w] == MAT_EMPTY)).nonzero()[0]
+            if s_off.size:
+                s_abs = s_off + s0
+                if is_winter:
+                    frost_cand = s_abs[s_abs >= lake_crest_y * w]
+                    if frost_cand.size:
+                        f_hits = frost_cand[np_rng.random(frost_cand.size, dtype=np.float32) < np.float32(0.0052)]
+                        if f_hits.size:
+                            for ci in f_hits.tolist():
+                                mat[ci] = MAT_ICE
+                                var[ci] = int(rnd() * 4.0)
+                                life[ci] = 90
+                                wake3_idx(ci)
+                if water_full:
+                    e_hits = s_abs[np_rng.random(s_abs.size, dtype=np.float32) < np.float32(0.065)]
+                    if e_hits.size:
+                        for ci in e_hits.tolist():
+                            if mat[ci] == MAT_WATER:
+                                if rnd() < 0.30:
+                                    mat[ci] = MAT_STEAM
+                                    has_active_gas = True
+                                else:
+                                    mat[ci] = MAT_EMPTY
+                                life[ci] = 28 + int(rnd() * 21.0)
+                                wake3_idx(ci)
+                else:
+                    evap_p = (0.018 if water_over else 0.0018) * (0.25 if is_winter else 1.0)
+                    e_hits = s_abs[np_rng.random(s_abs.size, dtype=np.float32) < np.float32(evap_p)]
+                    if e_hits.size:
+                        for ci in e_hits.tolist():
+                            if mat[ci] == MAT_WATER:
+                                mat[ci] = MAT_STEAM
+                                var[ci] = int(rnd() * 4.0)
+                                life[ci] = 34 + int(rnd() * 21.0)
+                                has_active_gas = True
+                                wake3_idx(ci)
+            if water_full and h >= 5:
+                b0 = (h - 4) * w
+                d_off = ((mat_1d[b0:] == MAT_WATER) & (mat_1d[b0 - w : size - w] != MAT_EMPTY)).nonzero()[0]
+                if d_off.size:
+                    d_hits = d_off[np_rng.random(d_off.size, dtype=np.float32) < np.float32(0.028)]
+                    if d_hits.size:
+                        for off in d_hits.tolist():
+                            ci = b0 + off
+                            mat[ci] = MAT_EMPTY
+                            wake3_idx(ci)
 
-        # --- PASS 2: TOP-TO-BOTTOM (buoyant rising STEAM, CLOUD, FIRE, EMBER) ---
-        for y in range(h):
+        # --- PASS 1: BOTTOM-TO-TOP ACTIVE CELLS (bytearray.find/rfind skips all sleeping & static cells!) ---
+        find_awake = awake.find
+        rfind_awake = awake.rfind
+
+        for y in range(h_m1, -1, -1):
+            if not awake_row[y]:
+                continue
+            awake_row[y] = 0
             row = y * w
-            left_to_right = ((y + tick) & 1) == 0
-            x_iter = range(w) if left_to_right else range(w - 1, -1, -1)
+            row_end = row + w
+            ltr = ((y + tick) & 1) == 0
+            idx = find_awake(1, row, row_end) if ltr else rfind_awake(1, row, row_end)
 
-            for x in x_iter:
-                idx = row + x
-                m = mat[idx]
-                if m < 14 or updated[idx] == stamp:
+            while idx != -1:
+                if updated[idx] == stamp:
+                    # Just arrived here this tick: keep awake for next tick!
+                    awake_row[y] = 1
+                else:
+                    awake[idx] = 0
+                    m = mat[idx]
+                    if wake_lut[m]:
+                        x = idx - row
+
+                        # --- WATER: shimmering cascading liquid ---
+                        if m == MAT_WATER:
+                            quenched = False
+                            if has_lava or has_fire:
+                                for ox, oy in ((0, 1), (-1, 0), (1, 0), (0, -1)):
+                                    nx, ny = x + ox, y + oy
+                                    if 0 <= nx < w and 0 <= ny < h:
+                                        ni = ny * w + nx
+                                        nm = mat[ni]
+                                        if nm == MAT_LAVA:
+                                            if rnd() < 0.62:
+                                                mat[ni] = MAT_OBSIDIAN
+                                                var[ni] = int(rnd() * 4.0)
+                                                life[ni] = 72 + int(rnd() * 31.0)
+                                            else:
+                                                mat[ni] = MAT_STEAM
+                                                life[ni] = 40 + int(rnd() * 25.0)
+                                            mat[idx] = MAT_STEAM
+                                            life[idx] = 42 + int(rnd() * 25.0)
+                                            has_active_gas = True
+                                            wake3(idx, y, x)
+                                            wake3(ni, ny, nx)
+                                            py = y - 1
+                                            if py > 0:
+                                                p_row = py * w
+                                                for sx in (-1, 0, 1):
+                                                    px = x + sx
+                                                    if 0 <= px < w and mat[p_row + px] == MAT_EMPTY:
+                                                        if sx == 0 or rnd() < 0.65:
+                                                            mat[p_row + px] = MAT_EMBER if (sx == 0 and rnd() < 0.22) else MAT_STEAM
+                                                            life[p_row + px] = 28 + int(rnd() * 27.0)
+                                            quenched = True
+                                            break
+                                        if nm == MAT_FIRE:
+                                            mat[ni] = MAT_STEAM
+                                            life[ni] = 24 + int(rnd() * 19.0)
+                                            has_active_gas = True
+                                            wake3(ni, ny, nx)
+                            if not quenched:
+                                lv = life[idx]
+                                cur_dir = -1 if (lv & _WATER_DIR_MASK) == 1 else 1
+
+                                # Waterfall splash spray mist when foaming falling water lands on the lake
+                                if (
+                                    (lv & _WATER_FOAM_BIT) != 0
+                                    and y >= lake_crest_y - 1
+                                    and y < h_m1
+                                    and mat[idx + w] == MAT_WATER
+                                    and y > 1
+                                    and mat[idx - w] == MAT_EMPTY
+                                    and rnd() < 0.14
+                                ):
+                                    mat[idx - w] = MAT_STEAM
+                                    var[idx - w] = int(rnd() * 4.0)
+                                    life[idx - w] = 10 + int(rnd() * 9.0)
+                                    has_active_gas = True
+
+                                moved = False
+                                if y < h_m1:
+                                    below = idx + w
+                                    bm = mat[below]
+                                    if bm == MAT_EMPTY or bm == MAT_STEAM or bm == MAT_FIRE or bm == MAT_EMBER:
+                                        if bm == MAT_FIRE:
+                                            mat[idx] = MAT_STEAM
+                                            life[idx] = 28
+                                            has_active_gas = True
+                                        else:
+                                            mat[idx] = MAT_EMPTY
+                                        mat[below] = MAT_WATER
+                                        var[below] = var[idx]
+                                        life[below] = (lv & _WATER_DIR_MASK) | _WATER_FOAM_BIT
+                                        updated[below] = stamp
+                                        awake[below] = 1
+                                        awake_row[y + 1] = 1
+                                        wake_src(idx, y, x)
+                                        if x > 0 and mat[below - 1] == MAT_SOIL and life[below - 1] == 0:
+                                            life[below - 1] = 1
+                                        if x < w_m1 and mat[below + 1] == MAT_SOIL and life[below + 1] == 0:
+                                            life[below + 1] = 1
+                                        moved = True
+                                    else:
+                                        for dx in (cur_dir, -cur_dir):
+                                            nx = x + dx
+                                            if 0 <= nx < w:
+                                                ni = below + dx
+                                                nm = mat[ni]
+                                                if nm == MAT_EMPTY or nm == MAT_STEAM:
+                                                    mat[ni] = MAT_WATER
+                                                    var[ni] = var[idx]
+                                                    life[ni] = (1 if dx < 0 else 2) | _WATER_FOAM_BIT
+                                                    mat[idx] = MAT_EMPTY
+                                                    updated[ni] = stamp
+                                                    awake[ni] = 1
+                                                    awake_row[y + 1] = 1
+                                                    wake_src(idx, y, x)
+                                                    moved = True
+                                                    break
+
+                                if not moved:
+                                    # Horizontal liquid dispersion (up to 3 cells so pools level cleanly!)
+                                    for try_dir in (cur_dir, -cur_dir):
+                                        best_nx = -1
+                                        for step in (1, 2, 3):
+                                            nx = x + try_dir * step
+                                            if nx < 0 or nx >= w:
+                                                break
+                                            nm = mat[row + nx]
+                                            if nm == MAT_EMPTY or nm == MAT_STEAM:
+                                                best_nx = nx
+                                                if y < h_m1 and mat[row + w + nx] == MAT_EMPTY:
+                                                    break
+                                            else:
+                                                break
+                                        if best_nx >= 0:
+                                            ni = row + best_nx
+                                            mat[ni] = MAT_WATER
+                                            var[ni] = var[idx]
+                                            life[ni] = 1 if try_dir < 0 else 2
+                                            mat[idx] = MAT_EMPTY
+                                            updated[ni] = stamp
+                                            awake[ni] = 1
+                                            awake_row[y] = 1
+                                            wake_src(idx, y, x)
+                                            if best_nx > 0 and mat[ni - 1] == MAT_SOIL and life[ni - 1] == 0:
+                                                life[ni - 1] = 1
+                                            if best_nx < w_m1 and mat[ni + 1] == MAT_SOIL and life[ni + 1] == 0:
+                                                life[ni + 1] = 1
+                                            moved = True
+                                            break
+                                    if not moved:
+                                        life[idx] = lv & _WATER_DIR_MASK
+
+                        # --- SAND: golden granular physics (45 deg dunes, sinks in water!) ---
+                        elif m == MAT_SAND:
+                            if y < h_m1:
+                                below = idx + w
+                                bm = mat[below]
+                                if bm == MAT_EMPTY or bm >= 14:
+                                    mat[below] = MAT_SAND
+                                    var[below] = var[idx]
+                                    life[below] = 0
+                                    mat[idx] = MAT_EMPTY
+                                    updated[below] = stamp
+                                    awake[below] = 1
+                                    awake_row[y + 1] = 1
+                                    wake_src(idx, y, x)
+                                elif bm == MAT_WATER:
+                                    if rnd() < 0.72:
+                                        mat[below] = MAT_SAND
+                                        mat[idx] = MAT_WATER
+                                        var[below], var[idx] = var[idx], var[below]
+                                        life[below], life[idx] = 0, life[below]
+                                        updated[below] = stamp
+                                        updated[idx] = stamp
+                                        wake3(idx, y, x)
+                                        wake3(below, y + 1, x)
+                                    else:
+                                        awake[idx] = 1
+                                        awake_row[y] = 1
+                                else:
+                                    d1 = -1 if ((x + y + tick) & 1) == 0 else 1
+                                    stay_awake = False
+                                    for dx in (d1, -d1):
+                                        nx = x + dx
+                                        if 0 <= nx < w:
+                                            ni = below + dx
+                                            nm = mat[ni]
+                                            if nm == MAT_EMPTY or nm >= 14:
+                                                mat[ni] = MAT_SAND
+                                                var[ni] = var[idx]
+                                                life[ni] = 0
+                                                mat[idx] = MAT_EMPTY
+                                                updated[ni] = stamp
+                                                awake[ni] = 1
+                                                awake_row[y + 1] = 1
+                                                wake_src(idx, y, x)
+                                                stay_awake = False
+                                                break
+                                            if nm == MAT_WATER:
+                                                if rnd() < 0.45:
+                                                    mat[ni] = MAT_SAND
+                                                    mat[idx] = MAT_WATER
+                                                    var[ni], var[idx] = var[idx], var[ni]
+                                                    life[ni], life[idx] = 0, life[ni]
+                                                    updated[ni] = stamp
+                                                    updated[idx] = stamp
+                                                    wake3(idx, y, x)
+                                                    wake3(ni, y + 1, nx)
+                                                    stay_awake = False
+                                                    break
+                                                stay_awake = True
+                                    if stay_awake:
+                                        awake[idx] = 1
+                                        awake_row[y] = 1
+
+                        # --- SOIL: cohesive fertile loam ---
+                        elif m == MAT_SOIL:
+                            if life[idx] == 0:
+                                if (x > 0 and mat[idx - 1] == MAT_WATER) or (x < w_m1 and mat[idx + 1] == MAT_WATER):
+                                    life[idx] = 1
+                            if y < h_m1:
+                                below = idx + w
+                                bm = mat[below]
+                                if bm == MAT_EMPTY or bm >= 14:
+                                    mat[below] = MAT_SOIL
+                                    var[below] = var[idx]
+                                    life[below] = life[idx]
+                                    mat[idx] = MAT_EMPTY
+                                    updated[below] = stamp
+                                    awake[below] = 1
+                                    awake_row[y + 1] = 1
+                                    wake_src(idx, y, x)
+                                elif bm == MAT_WATER:
+                                    if rnd() < 0.50:
+                                        mat[below] = MAT_SOIL
+                                        mat[idx] = MAT_WATER
+                                        var[below], var[idx] = var[idx], var[below]
+                                        life[below] = 1
+                                        updated[below] = stamp
+                                        updated[idx] = stamp
+                                        wake3(idx, y, x)
+                                        wake3(below, y + 1, x)
+                                    else:
+                                        awake[idx] = 1
+                                        awake_row[y] = 1
+                                else:
+                                    d1 = -1 if ((x + tick) & 1) == 0 else 1
+                                    nx1 = x + d1
+                                    nx2 = x - d1
+                                    if 0 <= nx1 < w and mat[below + d1] == MAT_EMPTY:
+                                        if rnd() < 0.25:
+                                            ni = below + d1
+                                            mat[ni] = MAT_SOIL
+                                            var[ni] = var[idx]
+                                            life[ni] = life[idx]
+                                            mat[idx] = MAT_EMPTY
+                                            updated[ni] = stamp
+                                            awake[ni] = 1
+                                            awake_row[y + 1] = 1
+                                            wake_src(idx, y, x)
+                                        else:
+                                            awake[idx] = 1
+                                            awake_row[y] = 1
+                                    elif 0 <= nx2 < w and mat[below - d1] == MAT_EMPTY:
+                                        awake[idx] = 1
+                                        awake_row[y] = 1
+
+                        # --- FLOWER: stays nested on plant crown; drops gently if plant burns ---
+                        elif m == MAT_FLOWER:
+                            has_support = (
+                                (y < h_m1 and (mat[idx + w] == MAT_PLANT or mat[idx + w] == MAT_SOIL or mat[idx + w] == MAT_STONE))
+                                or (x > 0 and mat[idx - 1] == MAT_PLANT)
+                                or (x < w_m1 and mat[idx + 1] == MAT_PLANT)
+                            )
+                            if not has_support:
+                                if y < h_m1 and mat[idx + w] == MAT_EMPTY:
+                                    mat[idx + w] = MAT_FLOWER
+                                    life[idx + w] = life[idx]
+                                    mat[idx] = MAT_EMPTY
+                                    updated[idx + w] = stamp
+                                    awake[idx + w] = 1
+                                    awake_row[y + 1] = 1
+                                    wake_src(idx, y, x)
+                                elif rnd() < 0.15:
+                                    mat[idx] = MAT_SEED
+                                    life[idx] = 10
+                                    awake[idx] = 1
+                                    awake_row[y] = 1
+                                else:
+                                    awake[idx] = 1
+                                    awake_row[y] = 1
+
+                        # --- SNOW: gentle fluttering winter powder ---
+                        elif m == MAT_SNOW:
+                            melted = False
+                            if has_heat:
+                                if y > 0 and (mat[idx - w] == MAT_FIRE or mat[idx - w] == MAT_EMBER or mat[idx - w] == MAT_LAVA):
+                                    melted = True
+                                elif y < h_m1 and (mat[idx + w] == MAT_FIRE or mat[idx + w] == MAT_LAVA):
+                                    melted = True
+                                elif (x > 0 and (mat[idx - 1] == MAT_FIRE or mat[idx - 1] == MAT_LAVA)) or (
+                                    x < w_m1 and (mat[idx + 1] == MAT_FIRE or mat[idx + 1] == MAT_LAVA)
+                                ):
+                                    melted = True
+                            if melted:
+                                if rnd() < 0.65:
+                                    mat[idx] = MAT_STEAM
+                                    life[idx] = 26
+                                    has_active_gas = True
+                                else:
+                                    mat[idx] = MAT_WATER
+                                    life[idx] = 2
+                                wake3(idx, y, x)
+                            elif y < h_m1:
+                                below = idx + w
+                                bm = mat[below]
+                                if bm == MAT_EMPTY:
+                                    if rnd() < 0.50:
+                                        drift = 0
+                                        if rnd() < 0.36:
+                                            d = -1 if rnd() < 0.5 else 1
+                                            if 0 <= x + d < w and mat[below + d] == MAT_EMPTY:
+                                                drift = d
+                                        ni = below + drift
+                                        mat[ni] = MAT_SNOW
+                                        var[ni] = var[idx]
+                                        life[ni] = life[idx]
+                                        mat[idx] = MAT_EMPTY
+                                        updated[ni] = stamp
+                                        awake[ni] = 1
+                                        awake_row[y + 1] = 1
+                                        wake_src(idx, y, x)
+                                    else:
+                                        awake[idx] = 1
+                                        awake_row[y] = 1
+                                elif bm == MAT_WATER:
+                                    if is_winter and rnd() < 0.22:
+                                        mat[idx] = MAT_ICE
+                                        life[idx] = 90
+                                    else:
+                                        mat[idx] = MAT_EMPTY
+                                    wake_src(idx, y, x)
+                                elif bm == MAT_ICE and y > 1 and mat[idx - w] == MAT_SNOW:
+                                    mat[idx] = MAT_EMPTY
+                                    wake_src(idx, y, x)
+                                else:
+                                    d1 = -1 if ((x + tick) & 1) == 0 else 1
+                                    nx1 = x + d1
+                                    nx2 = x - d1
+                                    can1 = 0 <= nx1 < w and mat[below + d1] == MAT_EMPTY
+                                    can2 = 0 <= nx2 < w and mat[below - d1] == MAT_EMPTY
+                                    if can1 or can2:
+                                        if rnd() < 0.42:
+                                            dx = d1 if can1 else -d1
+                                            ni = below + dx
+                                            mat[ni] = MAT_SNOW
+                                            var[ni] = var[idx]
+                                            life[ni] = life[idx]
+                                            mat[idx] = MAT_EMPTY
+                                            updated[ni] = stamp
+                                            awake[ni] = 1
+                                            awake_row[y + 1] = 1
+                                            wake_src(idx, y, x)
+                                        else:
+                                            awake[idx] = 1
+                                            awake_row[y] = 1
+
+                        # --- LAVA: sluggish incandescent molten magma ---
+                        elif m == MAT_LAVA:
+                            quenched = False
+                            for ox, oy in ((0, 1), (-1, 0), (1, 0), (0, -1)):
+                                nx, ny = x + ox, y + oy
+                                if 0 <= nx < w and 0 <= ny < h:
+                                    ni = ny * w + nx
+                                    nm = mat[ni]
+                                    if nm == MAT_WATER:
+                                        if rnd() < 0.62:
+                                            mat[idx] = MAT_OBSIDIAN
+                                            life[idx] = 74 + int(rnd() * 29.0)
+                                        else:
+                                            mat[idx] = MAT_STEAM
+                                            life[idx] = 42 + int(rnd() * 25.0)
+                                        mat[ni] = MAT_STEAM
+                                        life[ni] = 42 + int(rnd() * 25.0)
+                                        has_active_gas = True
+                                        wake3(idx, y, x)
+                                        wake3(ni, ny, nx)
+                                        py = ny - 1
+                                        if py > 0:
+                                            p_row = py * w
+                                            for sx in (-1, 0, 1):
+                                                px = nx + sx
+                                                if 0 <= px < w and mat[p_row + px] == MAT_EMPTY:
+                                                    if sx == 0 or rnd() < 0.70:
+                                                        mat[p_row + px] = MAT_STEAM
+                                                        life[p_row + px] = 32 + int(rnd() * 25.0)
+                                        quenched = True
+                                        break
+                                    if nm == MAT_PLANT or nm == MAT_FLOWER or nm == MAT_SEED:
+                                        mat[ni] = MAT_FIRE
+                                        life[ni] = 20 + int(rnd() * 11.0)
+                                        has_active_gas = True
+                                        wake3(ni, ny, nx)
+                                    elif nm == MAT_SNOW or nm == MAT_ICE:
+                                        mat[ni] = MAT_STEAM
+                                        life[ni] = 28 + int(rnd() * 19.0)
+                                        has_active_gas = True
+                                        wake3(ni, ny, nx)
+                                    elif nm == MAT_CRYSTAL:
+                                        mat[ni] = MAT_OBSIDIAN
+                                        life[ni] = 65
+                                        wake3(ni, ny, nx)
+                            if not quenched:
+                                if y > 1 and mat[idx - w] == MAT_EMPTY:
+                                    over_obs = y < h_m1 and mat[idx + w] == MAT_OBSIDIAN
+                                    if over_obs and rnd() < 0.14:
+                                        mat[idx - w] = MAT_STEAM
+                                        var[idx - w] = int(rnd() * 4.0)
+                                        life[idx - w] = 30 + int(rnd() * 23.0)
+                                        has_active_gas = True
+                                    elif rnd() < 0.055:
+                                        mat[idx - w] = MAT_EMBER if rnd() < 0.55 else MAT_FIRE
+                                        var[idx - w] = int(rnd() * 4.0)
+                                        life[idx - w] = 14 + int(rnd() * 13.0)
+                                        has_active_gas = True
+
+                                lv = life[idx]
+                                cool_step = 1 if (ep != 'volcano' or self.__lava_budget <= 0) else 0
+                                if lv <= cool_step:
+                                    if rnd() < 0.65:
+                                        mat[idx] = MAT_OBSIDIAN
+                                        life[idx] = 58 + int(rnd() * 29.0)
+                                    else:
+                                        mat[idx] = MAT_ASH
+                                        life[idx] = 0
+                                    wake3(idx, y, x)
+                                else:
+                                    if cool_step and (tick & 1) == 0:
+                                        life[idx] = lv - 1
+
+                                    moved = False
+                                    if rnd() <= 0.58:
+                                        if y < h_m1:
+                                            below = idx + w
+                                            bm = mat[below]
+                                            if bm == MAT_EMPTY or bm >= 14:
+                                                mat[below] = MAT_LAVA
+                                                var[below] = var[idx]
+                                                life[below] = life[idx]
+                                                mat[idx] = MAT_EMPTY
+                                                updated[below] = stamp
+                                                wake3(idx, y, x)
+                                                wake3(below, y + 1, x)
+                                                moved = True
+                                            else:
+                                                d1 = -1 if ((x + tick) & 1) == 0 else 1
+                                                for dx in (d1, -d1):
+                                                    nx = x + dx
+                                                    if 0 <= nx < w:
+                                                        ni = below + dx
+                                                        if mat[ni] == MAT_EMPTY or mat[ni] >= 14:
+                                                            mat[ni] = MAT_LAVA
+                                                            var[ni] = var[idx]
+                                                            life[ni] = life[idx]
+                                                            mat[idx] = MAT_EMPTY
+                                                            updated[ni] = stamp
+                                                            wake3(idx, y, x)
+                                                            wake3(ni, y + 1, nx)
+                                                            moved = True
+                                                            break
+                                        if not moved:
+                                            d1 = -1 if ((x + y + tick) & 1) == 0 else 1
+                                            for dx in (d1, -d1):
+                                                best_nx = -1
+                                                for step in (1, 2):
+                                                    nx = x + dx * step
+                                                    if 0 <= nx < w and mat[row + nx] == MAT_EMPTY:
+                                                        best_nx = nx
+                                                        if y < h_m1 and mat[row + w + nx] == MAT_EMPTY:
+                                                            break
+                                                    else:
+                                                        break
+                                                if best_nx >= 0:
+                                                    ni = row + best_nx
+                                                    mat[ni] = MAT_LAVA
+                                                    var[ni] = var[idx]
+                                                    life[ni] = life[idx]
+                                                    mat[idx] = MAT_EMPTY
+                                                    updated[ni] = stamp
+                                                    wake3(idx, y, x)
+                                                    wake3(ni, y, best_nx)
+                                                    moved = True
+                                                    break
+                                    if not moved:
+                                        awake[idx] = 1
+                                        awake_row[y] = 1
+
+                        # --- ASH: light drifting fertilizing powder ---
+                        elif m == MAT_ASH:
+                            if y < h_m1:
+                                below = idx + w
+                                bm = mat[below]
+                                if bm == MAT_EMPTY:
+                                    if rnd() < 0.72:
+                                        drift = 0
+                                        if rnd() < 0.28:
+                                            d = -1 if rnd() < 0.5 else 1
+                                            if 0 <= x + d < w and mat[below + d] == MAT_EMPTY:
+                                                drift = d
+                                        ni = below + drift
+                                        mat[ni] = MAT_ASH
+                                        var[ni] = var[idx]
+                                        mat[idx] = MAT_EMPTY
+                                        updated[ni] = stamp
+                                        awake[ni] = 1
+                                        awake_row[y + 1] = 1
+                                        wake_src(idx, y, x)
+                                    else:
+                                        awake[idx] = 1
+                                        awake_row[y] = 1
+                                elif bm == MAT_WATER:
+                                    mat[idx] = MAT_SOIL
+                                    life[idx] = 1
+                                    wake3(idx, y, x)
+                                else:
+                                    d1 = -1 if ((x + tick) & 1) == 0 else 1
+                                    for dx in (d1, -d1):
+                                        nx = x + dx
+                                        if 0 <= nx < w and mat[below + dx] == MAT_EMPTY:
+                                            ni = below + dx
+                                            mat[ni] = MAT_ASH
+                                            var[ni] = var[idx]
+                                            mat[idx] = MAT_EMPTY
+                                            updated[ni] = stamp
+                                            awake[ni] = 1
+                                            awake_row[y + 1] = 1
+                                            wake_src(idx, y, x)
+                                            break
+
+                        # --- SEED: falls from sky and germinates on fertile soil/ash ---
+                        elif m == MAT_SEED:
+                            if y < h_m1:
+                                below = idx + w
+                                bm = mat[below]
+                                if bm == MAT_EMPTY or bm == MAT_STEAM:
+                                    mat[below] = MAT_SEED
+                                    var[below] = var[idx]
+                                    life[below] = life[idx]
+                                    mat[idx] = MAT_EMPTY
+                                    updated[below] = stamp
+                                    awake[below] = 1
+                                    awake_row[y + 1] = 1
+                                    wake_src(idx, y, x)
+                                elif bm == MAT_WATER:
+                                    if rnd() < 0.65:
+                                        mat[below] = MAT_SEED
+                                        mat[idx] = MAT_WATER
+                                        life[below], life[idx] = life[idx], life[below]
+                                        updated[below] = stamp
+                                        updated[idx] = stamp
+                                        wake3(idx, y, x)
+                                        wake3(below, y + 1, x)
+                                    else:
+                                        awake[idx] = 1
+                                        awake_row[y] = 1
+                                elif bm == MAT_SOIL or bm == MAT_ASH:
+                                    mat[idx] = MAT_PLANT
+                                    var[idx] = int(rnd() * 4.0)
+                                    life[idx] = (10 + int(rnd() * 7.0)) if bm == MAT_ASH else (8 + int(rnd() * 6.0))
+                                    if bm == MAT_ASH:
+                                        mat[below] = MAT_SOIL
+                                        life[below] = 1
+                                    wake3(idx, y, x)
+                                elif bm == MAT_SAND and rnd() < 0.22:
+                                    mat[idx] = MAT_PLANT
+                                    life[idx] = 5 + int(rnd() * 5.0)
+                                    wake3(idx, y, x)
+                                else:
+                                    d1 = -1 if ((x + tick) & 1) == 0 else 1
+                                    nx = x + d1
+                                    if 0 <= nx < w and mat[below + d1] == MAT_EMPTY:
+                                        ni = below + d1
+                                        mat[ni] = MAT_SEED
+                                        life[ni] = life[idx]
+                                        mat[idx] = MAT_EMPTY
+                                        updated[ni] = stamp
+                                        awake[ni] = 1
+                                        awake_row[y + 1] = 1
+                                        wake_src(idx, y, x)
+                                    elif rnd() < 0.03:
+                                        mat[idx] = MAT_EMPTY
+                                        wake_src(idx, y, x)
+                                    else:
+                                        awake[idx] = 1
+                                        awake_row[y] = 1
+
+                idx = find_awake(1, idx + 1, row_end) if ltr else rfind_awake(1, row, idx)
+
+        # --- PASS 2A: ULTRA-FAST TOP-BAND VECTORIZED CLOUD PRECIPITATION, ORPHAN CULL & DECAY ---
+        if counts[MAT_CLOUD]:
+            c_rows = self.__cloud_rows
+            m_top = mat_v[:c_rows]
+            is_c = m_top == MAT_CLOUD
+            if is_c.any():
+                has_nb = self.__cloud_nb
+                has_nb.fill(False)
+                if w >= 2:
+                    has_nb[:, 1:] |= is_c[:, :-1]
+                    has_nb[:, :-1] |= is_c[:, 1:]
+                if c_rows >= 2:
+                    has_nb[1:, :] |= is_c[:-1, :]
+                    has_nb[:-1, :] |= is_c[1:, :]
+                orphans = (is_c & ~has_nb).ravel().nonzero()[0]
+                if orphans.size:
+                    cull = orphans[np_rng.random(orphans.size, dtype=np.float32) < np.float32(0.14)]
+                    if cull.size:
+                        for ci in cull.tolist():
+                            mat[ci] = MAT_EMPTY
+
+                rain_rows = min(c_rows, h - 2)
+                if rain_rows > 0:
+                    rain_p = 0.018 if (ep == 'wildfire' and self.__wildfire_rain_started) else (0.008 if ep == 'winter' else 0.0045)
+                    r_cand = (
+                        is_c[:rain_rows]
+                        & (life_v[:rain_rows] > 28)
+                        & (mat_v[1 : rain_rows + 1] == MAT_EMPTY)
+                    ).ravel().nonzero()[0]
+                    if r_cand.size:
+                        r_hits = r_cand[np_rng.random(r_cand.size, dtype=np.float32) < np.float32(rain_p)]
+                        if r_hits.size:
+                            for ci in r_hits.tolist():
+                                if mat[ci] != MAT_CLOUD:
+                                    continue
+                                lv = life[ci]
+                                if ep == 'winter' and counts[MAT_SNOW] < max_snow:
+                                    mat[ci + w] = MAT_SNOW
+                                    life[ci + w] = 60
+                                    life[ci] = max(1, lv - 16)
+                                    wake3_idx(ci + w)
+                                elif ep != 'winter' and water_cnt < max_water:
+                                    mat[ci + w] = MAT_WATER
+                                    var[ci + w] = int(rnd() * 4.0)
+                                    life[ci + w] = (1 if rnd() < 0.5 else 2) | _WATER_FOAM_BIT
+                                    life[ci] = max(1, lv - 22)
+                                    updated[ci + w] = stamp
+                                    wake3_idx(ci + w)
+
+                c_all = is_c.ravel().nonzero()[0]
+                d_hits = c_all[np_rng.random(c_all.size, dtype=np.float32) < np.float32(0.010)]
+                if d_hits.size:
+                    for ci in d_hits.tolist():
+                        if mat[ci] == MAT_CLOUD:
+                            lv = life[ci]
+                            if lv <= 2:
+                                mat[ci] = MAT_EMPTY
+                            else:
+                                life[ci] = lv - 1
+
+        # --- PASS 2B: SPARSE TOP-TO-BOTTOM RISING GASES & FLAMES (STEAM, FIRE, EMBER ONLY) ---
+        if has_active_gas:
+            gas_idxs = ((mat_1d == MAT_STEAM) | (mat_1d >= MAT_FIRE)).nonzero()[0].tolist()
+            for idx in gas_idxs:
+                if updated[idx] == stamp:
                     continue
+                m = mat[idx]
+                y = idx // w
+                x = idx - y * w
 
                 # --- STEAM: buoyant rising mist that condenses onto clouds ---
                 if m == MAT_STEAM:
@@ -1681,17 +2322,16 @@ class SandWorld(Screensaver):
                     life[idx] = lv - 1
 
                     if y <= cloud_ceil:
-                        # Prefer condensing adjacent to existing clouds so they stay puffy, not confetti!
                         near_cloud = (
                             (x > 0 and mat[idx - 1] == MAT_CLOUD)
-                            or (x < w - 1 and mat[idx + 1] == MAT_CLOUD)
+                            or (x < w_m1 and mat[idx + 1] == MAT_CLOUD)
                             or (y > 0 and mat[idx - w] == MAT_CLOUD)
                         )
-                        if self.__counts[MAT_CLOUD] < int(self.__max_clouds * 1.25):
+                        if counts[MAT_CLOUD] < max_clouds_cap:
                             if (near_cloud and rnd() < 0.45) or (y <= 1 and rnd() < 0.08):
                                 mat[idx] = MAT_CLOUD
-                                var[idx] = random.randint(0, 3)
-                                life[idx] = random.randint(55, 100)
+                                var[idx] = int(rnd() * 4.0)
+                                life[idx] = 55 + int(rnd() * 46.0)
                                 continue
                         if y == 0 and rnd() < 0.35:
                             mat[idx] = MAT_EMPTY
@@ -1727,49 +2367,13 @@ class SandWorld(Screensaver):
                                 break
                         if not moved and rnd() < 0.35:
                             nx = x + d1
-                            if 0 <= nx < w and mat[row + nx] == MAT_EMPTY:
-                                ni = row + nx
+                            if 0 <= nx < w and mat[y * w + nx] == MAT_EMPTY:
+                                ni = y * w + nx
                                 mat[ni] = MAT_STEAM
                                 var[ni] = var[idx]
                                 life[ni] = life[idx]
                                 mat[idx] = MAT_EMPTY
                                 updated[ni] = stamp
-                    continue
-
-                # --- CLOUD: cohesive drifting clouds that precipitate rain/snow! ---
-                if m == MAT_CLOUD:
-                    lv = life[idx]
-                    # Cull isolated 1-pixel orphan cloud dots quickly so skies stay crisp!
-                    has_neighbor = (
-                        (x > 0 and mat[idx - 1] == MAT_CLOUD)
-                        or (x < w - 1 and mat[idx + 1] == MAT_CLOUD)
-                        or (y > 0 and mat[idx - w] == MAT_CLOUD)
-                        or (y < h - 1 and mat[idx + w] == MAT_CLOUD)
-                    )
-                    if not has_neighbor and rnd() < 0.14:
-                        mat[idx] = MAT_EMPTY
-                        continue
-
-                    rain_p = 0.018 if (ep == 'wildfire' and self.__wildfire_rain_started) else 0.0045
-                    if ep == 'winter':
-                        rain_p = 0.008
-                    if lv > 28 and y < h - 2 and mat[idx + w] == MAT_EMPTY and rnd() < rain_p:
-                        if ep == 'winter' and self.__counts[MAT_SNOW] < self.__max_snow:
-                            mat[idx + w] = MAT_SNOW
-                            life[idx + w] = 60
-                            life[idx] = max(1, lv - 16)
-                        elif ep != 'winter' and water_cnt < self.__max_water:
-                            mat[idx + w] = MAT_WATER
-                            var[idx + w] = random.randint(0, 3)
-                            life[idx + w] = (1 if rnd() < 0.5 else 2) | _WATER_FOAM_BIT
-                            life[idx] = max(1, lv - 22)
-                            updated[idx + w] = stamp
-
-                    if rnd() < 0.010:
-                        if lv <= 2:
-                            mat[idx] = MAT_EMPTY
-                            continue
-                        life[idx] = lv - 1
                     continue
 
                 # --- FIRE: rising flickering flame that sweeps dramatically across canopy ---
@@ -1779,12 +2383,13 @@ class SandWorld(Screensaver):
                         r_end = rnd()
                         if r_end < 0.24:
                             mat[idx] = MAT_ASH
-                            var[idx] = random.randint(0, 3)
+                            var[idx] = int(rnd() * 4.0)
                             life[idx] = 0
+                            wake3(idx, y, x)
                         elif r_end < 0.46:
                             mat[idx] = MAT_STEAM
-                            var[idx] = random.randint(0, 3)
-                            life[idx] = random.randint(14, 24)
+                            var[idx] = int(rnd() * 4.0)
+                            life[idx] = 14 + int(rnd() * 11.0)
                         else:
                             mat[idx] = MAT_EMPTY
                         continue
@@ -1798,31 +2403,32 @@ class SandWorld(Screensaver):
                             nm = mat[ni]
                             if nm == MAT_WATER or nm == MAT_SNOW:
                                 mat[idx] = MAT_STEAM
-                                life[idx] = random.randint(22, 38)
+                                life[idx] = 22 + int(rnd() * 17.0)
+                                wake3(ni, ny, nx)
                                 extinguished = True
                                 break
-                            if nm in (MAT_PLANT, MAT_FLOWER, MAT_SEED):
+                            if nm == MAT_PLANT or nm == MAT_FLOWER or nm == MAT_SEED:
                                 near_fuel = True
                                 if rnd() < 0.48:
                                     mat[ni] = MAT_FIRE
-                                    var[ni] = random.randint(0, 3)
-                                    life[ni] = random.randint(20, 32)
+                                    var[ni] = int(rnd() * 4.0)
+                                    life[ni] = 20 + int(rnd() * 13.0)
                                     updated[ni] = stamp
+                                    wake3(ni, ny, nx)
                                     if ny > 1 and mat[ni - w] == MAT_EMPTY and rnd() < 0.42:
                                         mat[ni - w] = MAT_EMBER
-                                        life[ni - w] = random.randint(20, 36)
+                                        life[ni - w] = 20 + int(rnd() * 17.0)
                                         updated[ni - w] = stamp
                     if extinguished:
                         continue
 
-                    # Fuel keeps base flames roaring brightly while tips flicker & toss golden embers
                     decay = 1 if (near_fuel or rnd() < 0.65) else 2
                     life[idx] = max(1, lv - decay)
 
                     if y > 1 and mat[idx - w] == MAT_EMPTY and lv > 12 and rnd() < 0.16:
                         mat[idx - w] = MAT_EMBER
-                        var[idx - w] = random.randint(0, 3)
-                        life[idx - w] = random.randint(22, 38)
+                        var[idx - w] = int(rnd() * 4.0)
+                        life[idx - w] = 22 + int(rnd() * 17.0)
                         updated[idx - w] = stamp
                     elif y > 0 and rnd() < (0.42 if near_fuel else 0.72):
                         dx = 0 if rnd() < 0.55 else (-1 if rnd() < 0.5 else 1)
@@ -1831,7 +2437,7 @@ class SandWorld(Screensaver):
                             ni = (y - 1) * w + nx
                             if mat[ni] == MAT_EMPTY:
                                 mat[ni] = MAT_FIRE
-                                var[ni] = random.randint(0, 3)
+                                var[ni] = int(rnd() * 4.0)
                                 life[ni] = life[idx]
                                 mat[idx] = MAT_EMPTY
                                 updated[ni] = stamp
@@ -1849,23 +2455,23 @@ class SandWorld(Screensaver):
                     ny = y - (1 if rnd() < 0.72 else 0)
                     if 0 <= nx < w and 0 <= ny < h:
                         ni = ny * w + nx
-                        if mat[ni] == MAT_EMPTY:
+                        nm = mat[ni]
+                        if nm == MAT_EMPTY:
                             mat[ni] = MAT_EMBER
                             var[ni] = var[idx]
                             life[ni] = life[idx]
                             mat[idx] = MAT_EMPTY
                             updated[ni] = stamp
-                        elif mat[ni] in (MAT_PLANT, MAT_FLOWER) and rnd() < 0.28:
+                        elif (nm == MAT_PLANT or nm == MAT_FLOWER) and rnd() < 0.28:
                             mat[ni] = MAT_FIRE
-                            life[ni] = random.randint(18, 28)
+                            life[ni] = 18 + int(rnd() * 11.0)
                             mat[idx] = MAT_EMPTY
-                        elif mat[ni] == MAT_WATER:
+                            wake3(ni, ny, nx)
+                        elif nm == MAT_WATER:
                             mat[idx] = MAT_STEAM
                             life[idx] = 18
 
-        bc = np.bincount(self.__mat_view.ravel(), minlength=_NUM_MATERIALS)
-        for i in range(_NUM_MATERIALS):
-            self.__counts[i] = int(bc[i])
+        self.__counts = np.bincount(mat_1d, minlength=_NUM_MATERIALS).tolist()
 
     # ------------------------------------------------------------------
     # ATMOSPHERIC & LUMINOUS VECTORIZED RENDERING
@@ -1873,302 +2479,341 @@ class SandWorld(Screensaver):
 
     def __sample_sky(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, float, float, float]:
         p = self.__sky_phase
-        kfs = _SKY_KEYFRAMES
-        for i in range(len(kfs) - 1):
-            p0, t0, m0, h0, s0, sun0, mn0 = kfs[i]
-            p1, t1, m1, h1, s1, sun1, mn1 = kfs[i + 1]
+        kf_p = _SKY_KF_P
+        for i in range(len(kf_p) - 1):
+            p0 = kf_p[i]
+            p1 = kf_p[i + 1]
             if p0 <= p <= p1:
                 u = (p - p0) / max(1e-6, p1 - p0)
                 u = u * u * (3.0 - 2.0 * u)
                 inv = 1.0 - u
-                top = np.array(t0, dtype=np.float32) * inv + np.array(t1, dtype=np.float32) * u
-                mid = np.array(m0, dtype=np.float32) * inv + np.array(m1, dtype=np.float32) * u
-                hor = np.array(h0, dtype=np.float32) * inv + np.array(h1, dtype=np.float32) * u
+                u32 = np.float32(u)
+                inv32 = np.float32(inv)
                 return (
-                    top,
-                    mid,
-                    hor,
-                    s0 * inv + s1 * u,
-                    sun0 * inv + sun1 * u,
-                    mn0 * inv + mn1 * u,
+                    _SKY_KF_TOP[i] * inv32 + _SKY_KF_TOP[i + 1] * u32,
+                    _SKY_KF_MID[i] * inv32 + _SKY_KF_MID[i + 1] * u32,
+                    _SKY_KF_HOR[i] * inv32 + _SKY_KF_HOR[i + 1] * u32,
+                    _SKY_KF_STAR[i] * inv + _SKY_KF_STAR[i + 1] * u,
+                    _SKY_KF_SUN[i] * inv + _SKY_KF_SUN[i + 1] * u,
+                    _SKY_KF_MOON[i] * inv + _SKY_KF_MOON[i + 1] * u,
                 )
-        _, t0, m0, h0, s0, sun0, mn0 = kfs[0]
         return (
-            np.array(t0, dtype=np.float32),
-            np.array(m0, dtype=np.float32),
-            np.array(h0, dtype=np.float32),
-            s0,
-            sun0,
-            mn0,
+            _SKY_KF_TOP[0],
+            _SKY_KF_MID[0],
+            _SKY_KF_HOR[0],
+            _SKY_KF_STAR[0],
+            _SKY_KF_SUN[0],
+            _SKY_KF_MOON[0],
         )
 
     def __render_frame(self):
         w, h = self.__w, self.__h
         now = self.__time
         canvas = self.__canvas
+        canvas_1d = self.__canvas_1d
         glow = self.__glow
-        mat_v = self.__mat_view
-        var_v = self.__var_view
-        life_v = self.__life_view
-
-        # 1. Atmospheric evolving sky gradient (dawn -> day -> sunset -> starry night)
-        top_c, mid_c, hor_c, star_vis, sun_vis, moon_vis = self.__sample_sky()
+        glow_1d = self.__glow_1d
+        mat_1d = self.__mat_1d
+        var_1d = self.__var_1d
+        life_1d = self.__life_1d
+        counts = self.__counts
         storm = self.__storm_darkness
-        if storm > 0.01:
-            storm_tint = np.array([16.0, 20.0, 36.0], dtype=np.float32)
-            top_c = top_c * (1.0 - storm * 0.68) + storm_tint * (storm * 0.68)
-            mid_c = mid_c * (1.0 - storm * 0.62) + storm_tint * (storm * 0.62)
-            hor_c = hor_c * (1.0 - storm * 0.58) + storm_tint * (storm * 0.58)
-            star_vis *= max(0.0, 1.0 - storm * 1.4)
-            sun_vis *= max(0.0, 1.0 - storm * 1.4)
 
-        yf = self.__y_frac
-        upper = np.clip(yf * 2.0, 0.0, 1.0)[:, np.newaxis]
-        lower = np.clip((yf - 0.5) * 2.0, 0.0, 1.0)[:, np.newaxis]
-        sky_rows = self.__sky_rows
-        sky_rows[:] = np.where(
-            (yf < 0.5)[:, np.newaxis],
-            top_c * (1.0 - upper) + mid_c * upper,
-            mid_c * (1.0 - lower) + hor_c * lower,
-        )
-        canvas[:] = sky_rows[:, np.newaxis, :]
+        # 1. Cached atmospheric sky gradient + Sun/Moon backdrop (recomputed every ~4 ticks!)
+        if (
+            self.__sky_cache_dirty
+            or abs(self.__sky_phase - self.__cached_sky_phase) >= 0.0012
+            or abs(storm - self.__cached_storm) >= 0.004
+        ):
+            top_c, mid_c, hor_c, star_vis, sun_vis, moon_vis = self.__sample_sky()
+            if storm > 0.01:
+                s68 = np.float32(storm * 0.68)
+                s62 = np.float32(storm * 0.62)
+                s58 = np.float32(storm * 0.58)
+                top_c = top_c * (np.float32(1.0) - s68) + _STORM_TINT * s68
+                mid_c = mid_c * (np.float32(1.0) - s62) + _STORM_TINT * s62
+                hor_c = hor_c * (np.float32(1.0) - s58) + _STORM_TINT * s58
+                damp = max(0.0, 1.0 - storm * 1.4)
+                star_vis *= damp
+                sun_vis *= damp
 
-        # Subtle glowing Sun or Moon orb arcing calmly across upper sky
-        if sun_vis > 0.08:
-            sun_arc = max(0.0, min(1.0, self.__sky_phase / 0.48))
-            sx = w * (0.76 - sun_arc * 0.50)
-            sy = h * (0.28 - 0.14 * math.sin(sun_arc * math.pi))
-            r_halo = max(3.0, min(w, h) * 0.16)
-            x0, x1 = max(0, int(sx - r_halo * 2)), min(w, int(sx + r_halo * 2) + 1)
-            y0, y1 = max(0, int(sy - r_halo * 2)), min(h, int(sy + r_halo * 2) + 1)
-            if x1 > x0 and y1 > y0:
-                dx = self.__gx[y0:y1, x0:x1] - sx
-                dy = self.__gy[y0:y1, x0:x1] - sy
-                d2 = dx * dx + dy * dy
-                halo = np.exp(-d2 / (r_halo * r_halo)) * (0.45 * sun_vis)
-                core_r = 1.50 if h >= 24 else 1.12
-                core = np.clip((core_r - np.sqrt(d2)) / 0.80, 0.0, 1.0) * (0.85 * sun_vis)
-                sun_rgb = np.array([255.0, 224.0, 146.0], dtype=np.float32)
-                canvas[y0:y1, x0:x1, :] += sun_rgb * (halo + core)[:, :, np.newaxis]
+            mid_idx = self.__sky_mid_idx
+            sky_rows = self.__sky_rows
+            sky_rows[:mid_idx] = self.__sky_inv_up * top_c + self.__sky_u_up * mid_c
+            sky_rows[mid_idx:] = self.__sky_inv_lo * mid_c + self.__sky_u_lo * hor_c
+            sky_cache = self.__sky_cache
+            sky_cache[:] = sky_rows[:, np.newaxis, :]
 
-        if moon_vis > 0.08:
-            moon_arc = max(0.0, min(1.0, (self.__sky_phase - 0.42) / 0.52))
-            mx = w * (0.74 - moon_arc * 0.48)
-            my = h * (0.26 - 0.13 * math.sin(moon_arc * math.pi))
-            r_m = max(2.2, min(w, h) * 0.11)
-            x0, x1 = max(0, int(mx - r_m * 2.5)), min(w, int(mx + r_m * 2.5) + 1)
-            y0, y1 = max(0, int(my - r_m * 2.5)), min(h, int(my + r_m * 2.5) + 1)
-            if x1 > x0 and y1 > y0:
-                dx = self.__gx[y0:y1, x0:x1] - mx
-                dy = self.__gy[y0:y1, x0:x1] - my
-                d = np.sqrt(dx * dx + dy * dy)
-                halo = np.exp(-(d * d) / (r_m * r_m * 2.4)) * (0.30 * moon_vis)
-                core = np.clip((1.55 - d) / 0.85, 0.0, 1.0) * (0.88 * moon_vis)
-                moon_rgb = np.array([222.0, 236.0, 255.0], dtype=np.float32)
-                canvas[y0:y1, x0:x1, :] += moon_rgb * (halo + core)[:, :, np.newaxis]
+            if sun_vis > 0.08:
+                sun_arc = max(0.0, min(1.0, self.__sky_phase / 0.48))
+                sx = w * (0.76 - sun_arc * 0.50)
+                sy = h * (0.28 - 0.14 * math.sin(sun_arc * math.pi))
+                r_box = self.__sun_r_halo * 2.0
+                x0, x1 = max(0, int(sx - r_box)), min(w, int(sx + r_box) + 1)
+                y0, y1 = max(0, int(sy - r_box)), min(h, int(sy + r_box) + 1)
+                if x1 > x0 and y1 > y0:
+                    dx = self.__gx_1d[x0:x1] - np.float32(sx)
+                    dy = self.__gy_1d[y0:y1] - np.float32(sy)
+                    d2 = (dy * dy)[:, np.newaxis] + (dx * dx)[np.newaxis, :]
+                    halo = np.exp(d2 * self.__sun_inv_r2) * np.float32(0.45 * sun_vis)
+                    core = ((self.__sun_core_r - np.sqrt(d2)) * np.float32(1.25)).clip(0.0, 1.0) * np.float32(0.85 * sun_vis)
+                    sky_cache[y0:y1, x0:x1, :] += _SUN_RGB * (halo + core)[:, :, np.newaxis]
 
-        # Twinkling night stars on empty sky pixels
-        if star_vis > 0.05:
-            mat_flat = self.__mat
-            for st_x, st_y, base_b, phase, spd, tint in self.__stars:
-                if mat_flat[st_y * w + st_x] == MAT_EMPTY:
-                    tw = 0.52 + 0.48 * math.sin(now * spd + phase)
-                    b = base_b * tw * star_vis
-                    canvas[st_y, st_x, 0] += tint[0] * b
-                    canvas[st_y, st_x, 1] += tint[1] * b
-                    canvas[st_y, st_x, 2] += tint[2] * b
+            if moon_vis > 0.08:
+                moon_arc = max(0.0, min(1.0, (self.__sky_phase - 0.42) / 0.52))
+                mx = w * (0.74 - moon_arc * 0.48)
+                my = h * (0.26 - 0.13 * math.sin(moon_arc * math.pi))
+                r_box = self.__moon_r * 2.5
+                x0, x1 = max(0, int(mx - r_box)), min(w, int(mx + r_box) + 1)
+                y0, y1 = max(0, int(my - r_box)), min(h, int(my + r_box) + 1)
+                if x1 > x0 and y1 > y0:
+                    dx = self.__gx_1d[x0:x1] - np.float32(mx)
+                    dy = self.__gy_1d[y0:y1] - np.float32(my)
+                    d2 = (dy * dy)[:, np.newaxis] + (dx * dx)[np.newaxis, :]
+                    halo = np.exp(d2 * self.__moon_inv_r2) * np.float32(0.30 * moon_vis)
+                    core = ((np.float32(1.55) - np.sqrt(d2)) * np.float32(1.0 / 0.85)).clip(0.0, 1.0) * np.float32(0.88 * moon_vis)
+                    sky_cache[y0:y1, x0:x1, :] += _MOON_RGB * (halo + core)[:, :, np.newaxis]
 
-        # 2. Vectorized Material Color Lookup & Tactile Pixel-Art Shading
-        rgb = _MATERIAL_LUT[mat_v, var_v]
+            self.__cached_sky_phase = self.__sky_phase
+            self.__cached_storm = storm
+            self.__cached_hor_c = hor_c
+            self.__cached_star_vis = star_vis
+            self.__sky_cache_dirty = False
 
-        above_mat = np.zeros_like(mat_v)
-        above_mat[1:, :] = mat_v[:-1, :]
-        below_mat = np.full_like(mat_v, MAT_STONE)
-        below_mat[:-1, :] = mat_v[1:, :]
+        np.copyto(canvas, self.__sky_cache)
+        hor_c = self.__cached_hor_c
+        star_vis = self.__cached_star_vis
 
-        above_open = (above_mat == MAT_EMPTY) | (above_mat >= MAT_STEAM) | (above_mat == MAT_WATER)
-        above_empty = (above_mat == MAT_EMPTY) | (above_mat >= MAT_STEAM)
+        # Vectorized twinkling night stars on empty sky pixels
+        if star_vis > 0.05 and self.__star_idx.size:
+            empty_s = (mat_1d[self.__star_idx] == MAT_EMPTY).nonzero()[0]
+            if empty_s.size:
+                s_idx = self.__star_idx[empty_s]
+                tw = (
+                    (np.float32(0.52) + np.float32(0.48) * np.sin(self.__star_spd[empty_s] * np.float32(now) + self.__star_phase[empty_s]))
+                    * np.float32(star_vis)
+                )[:, np.newaxis]
+                canvas_1d[s_idx] += self.__star_base_tint[empty_s] * tw
 
-        # STONE: sedimentary strata + crisp sunlit rim highlight
-        is_stone = mat_v == MAT_STONE
-        if np.any(is_stone):
-            rgb[is_stone] *= self.__strata_shade[is_stone]
-            stone_rim = is_stone & above_empty
-            if np.any(stone_rim):
-                rgb[stone_rim] = rgb[stone_rim] * 1.24 + np.array([18.0, 20.0, 18.0], dtype=np.float32)
-            stone_wet = is_stone & (above_mat == MAT_WATER)
-            if np.any(stone_wet):
-                rgb[stone_wet] = rgb[stone_wet] * 0.78 + np.array([8.0, 26.0, 32.0], dtype=np.float32)
+        # 2. Sparse Count-Gated Material Shading & Direct-to-Canvas Compositing
+        above_1d = self.__above_1d
+        below_1d = self.__below_1d
+        above_1d[w:] = mat_1d[:-w]
+        below_1d[:-w] = mat_1d[w:]
 
-        # SOIL: rich darker moist earth + warm grassy top rim
-        is_soil = mat_v == MAT_SOIL
-        if np.any(is_soil):
-            moist_soil = is_soil & (life_v > 0)
-            if np.any(moist_soil):
-                rgb[moist_soil] *= 0.84
-            soil_rim = is_soil & above_empty
-            if np.any(soil_rim):
-                rgb[soil_rim] = rgb[soil_rim] * 0.70 + np.array([28.0, 68.0, 24.0], dtype=np.float32)
+        if self.__stone_dirty:
+            st_idx = (mat_1d == MAT_STONE).nonzero()[0]
+            base_rgb = _LUT_STONE[var_1d[st_idx]] * self.__strata_1d[st_idx]
+            surf_mask = above_1d[st_idx] != MAT_STONE
+            surf_idx = st_idx[surf_mask]
+            surf_base = base_rgb[surf_mask]
+            variants = np.empty((3, surf_idx.size, 3), dtype=np.float32)
+            variants[0] = surf_base
+            variants[1] = surf_base * np.float32(1.24) + _STONE_RIM_ADD
+            variants[2] = surf_base * np.float32(0.78) + _STONE_WET_ADD
+            self.__stone_idx = st_idx
+            self.__stone_base_rgb = base_rgb
+            self.__stone_surf_idx = surf_idx
+            self.__stone_surf_variants = variants
+            self.__stone_surf_arange = np.arange(surf_idx.size, dtype=np.intp)
+            self.__stone_dirty = False
 
-        # OBSIDIAN: gleaming volcanic glass + radiant cooling violet-magenta glow!
-        is_obs = mat_v == MAT_OBSIDIAN
-        obs_hot = is_obs & (life_v > 0)
-        if np.any(obs_hot):
-            heat = np.clip(life_v[obs_hot].astype(np.float32) / 84.0, 0.0, 1.0)[:, np.newaxis]
-            violet = np.array([204.0, 68.0, 255.0], dtype=np.float32)
-            hot_core = np.array([248.0, 174.0, 255.0], dtype=np.float32)
-            glow_col = violet * (1.0 - heat * 0.45) + hot_core * (heat * 0.45)
-            rgb[obs_hot] = rgb[obs_hot] * (1.0 - heat) + glow_col * heat
-        obs_rim = is_obs & above_empty & (life_v == 0)
-        if np.any(obs_rim):
-            rgb[obs_rim] += np.array([26.0, 22.0, 44.0], dtype=np.float32)
+        # STONE: single-copy strata base + branchless 3-state surface lookup!
+        s_idx = self.__stone_idx
+        if s_idx.size:
+            canvas_1d[s_idx] = self.__stone_base_rgb
+            surf_idx = self.__stone_surf_idx
+            if surf_idx.size:
+                canvas_1d[surf_idx] = self.__stone_surf_variants[
+                    _STONE_STATE_LUT[above_1d[surf_idx]], self.__stone_surf_arange
+                ]
 
-        # WATER: depth shading, animated shimmer ripples & sparkling white-cyan waterfall foam!
-        is_water = mat_v == MAT_WATER
-        if np.any(is_water):
-            shimmer = (0.88 + 0.16 * np.sin(self.__gx * 0.55 + now * 3.8 + self.__gy * 0.85)).astype(np.float32)
-            rgb[is_water] *= shimmer[is_water, np.newaxis]
-            water_surf = is_water & above_empty
-            if np.any(water_surf):
-                rgb[water_surf] += np.array([34.0, 58.0, 32.0], dtype=np.float32)
-            water_foam = is_water & (((life_v & _WATER_FOAM_BIT) != 0) | (below_mat == MAT_EMPTY))
-            if np.any(water_foam):
-                foam_pulse = (0.68 + 0.32 * np.sin(self.__gy * 1.9 - now * 11.0 + self.__gx * 0.7)).astype(np.float32)
-                f = foam_pulse[water_foam, np.newaxis]
-                foam_col = np.array([224.0, 252.0, 255.0], dtype=np.float32)
-                rgb[water_foam] = rgb[water_foam] * (1.0 - f * 0.76) + foam_col * (f * 0.76)
+        # Simple opaque grain materials (direct LUT write, zero temp masks!)
+        if counts[MAT_SAND]:
+            idx = (mat_1d == MAT_SAND).nonzero()[0]
+            canvas_1d[idx] = _LUT_SAND[var_1d[idx]]
+        if counts[MAT_SNOW]:
+            idx = (mat_1d == MAT_SNOW).nonzero()[0]
+            canvas_1d[idx] = _LUT_SNOW[var_1d[idx]]
+        if counts[MAT_ASH]:
+            idx = (mat_1d == MAT_ASH).nonzero()[0]
+            canvas_1d[idx] = _LUT_ASH[var_1d[idx]]
+        if counts[MAT_SEED]:
+            idx = (mat_1d == MAT_SEED).nonzero()[0]
+            canvas_1d[idx] = _LUT_SEED[var_1d[idx]]
 
-        # LAVA: incandescent pulsing molten core & deep crimson crust!
-        is_lava = mat_v == MAT_LAVA
-        if np.any(is_lava):
-            pulse = (0.5 + 0.5 * np.sin(self.__gx * 0.8 + self.__gy * 0.6 - now * 4.2 + var_v * 1.4)).astype(np.float32)
-            p = pulse[is_lava, np.newaxis]
-            c_crust = np.array([212.0, 40.0, 12.0], dtype=np.float32)
-            c_core = np.array([255.0, 220.0, 60.0], dtype=np.float32)
-            rgb[is_lava] = c_crust * (1.0 - p) + c_core * p
-            lava_surf = is_lava & above_open
-            if np.any(lava_surf):
-                rgb[lava_surf] += np.array([24.0, 30.0, 10.0], dtype=np.float32)
+        # SOIL: single 16-entry LUT lookup for (moist, rim, var)!
+        if counts[MAT_SOIL]:
+            idx = (mat_1d == MAT_SOIL).nonzero()[0]
+            soil_key = (
+                ((life_1d[idx] > 0).astype(np.intp) << 3)
+                | (_IS_ABOVE_EMPTY_LUT[above_1d[idx]].astype(np.intp) << 2)
+                | var_1d[idx]
+            )
+            canvas_1d[idx] = _LUT_SOIL_SHADED[soil_key]
 
-        # PLANT: sunlit vibrant canopy tips vs deeper woody stems
-        is_plant = mat_v == MAT_PLANT
-        if np.any(is_plant):
-            plant_tip = is_plant & above_empty
-            if np.any(plant_tip):
-                rgb[plant_tip] += np.array([24.0, 36.0, 12.0], dtype=np.float32)
-            plant_trunk = is_plant & (above_mat == MAT_PLANT) & (below_mat == MAT_PLANT)
-            if np.any(plant_trunk):
-                rgb[plant_trunk] = rgb[plant_trunk] * 0.68 + np.array([28.0, 16.0, 8.0], dtype=np.float32)
+        # PLANT: single 12-entry LUT lookup for (normal/tip/trunk, var)!
+        if counts[MAT_PLANT]:
+            idx = (mat_1d == MAT_PLANT).nonzero()[0]
+            ab = above_1d[idx]
+            state = _IS_ABOVE_EMPTY_LUT[ab].astype(np.intp)
+            trunk = (ab == MAT_PLANT) & (below_1d[idx] == MAT_PLANT)
+            state[trunk] = 2
+            canvas_1d[idx] = _LUT_PLANT_SHADED[(state << 2) | var_1d[idx]]
 
         # FLOWER: crisp jewel blossoms
-        is_flower = mat_v == MAT_FLOWER
-        if np.any(is_flower):
-            rgb[is_flower] = _FLOWER_COLORS[life_v[is_flower] & 3]
+        if counts[MAT_FLOWER]:
+            idx = (mat_1d == MAT_FLOWER).nonzero()[0]
+            canvas_1d[idx] = _FLOWER_COLORS[life_1d[idx] & 3]
 
-        # CRYSTAL: cyan-aqua vs amethyst-magenta facets with animated diamond twinkle!
-        is_crys = mat_v == MAT_CRYSTAL
-        if np.any(is_crys):
-            is_amethyst = is_crys & ((life_v & 1) == 1)
-            if np.any(is_amethyst):
-                rgb[is_amethyst] = np.array([224.0, 88.0, 255.0], dtype=np.float32) + (var_v[is_amethyst, np.newaxis] * 8.0)
-            glint = np.sin(self.__gx * 1.7 + self.__gy * 2.3 + now * 4.8) > 0.78
-            crys_glint = is_crys & glint
-            if np.any(crys_glint):
-                rgb[crys_glint] = np.array([248.0, 254.0, 255.0], dtype=np.float32)
-
-        # FIRE: vibrant white-yellow core -> fierce orange -> crimson tips
-        is_fire = mat_v == MAT_FIRE
-        if np.any(is_fire):
-            ft = np.clip(life_v[is_fire].astype(np.float32) / 26.0, 0.0, 1.0)[:, np.newaxis]
-            c_red = np.array([218.0, 36.0, 10.0], dtype=np.float32)
-            c_org = np.array([255.0, 140.0, 22.0], dtype=np.float32)
-            c_hot = np.array([255.0, 246.0, 160.0], dtype=np.float32)
-            rgb[is_fire] = np.where(
-                ft < 0.5,
-                c_red * (1.0 - ft * 2.0) + c_org * (ft * 2.0),
-                c_org * (1.0 - (ft - 0.5) * 2.0) + c_hot * ((ft - 0.5) * 2.0),
-            )
-
-        # EMBER: flickering hot gold sparks
-        is_ember = mat_v == MAT_EMBER
-        if np.any(is_ember):
-            et = np.clip(life_v[is_ember].astype(np.float32) / 24.0, 0.25, 1.0)[:, np.newaxis]
-            rgb[is_ember] = np.array([255.0, 206.0, 74.0], dtype=np.float32) * et + np.array([40.0, 10.0, 0.0], dtype=np.float32)
-
-        # Composite opaque solids + slightly glass-like water/ice onto canvas (in-place!)
-        solid_opaque = (
-            (mat_v != MAT_EMPTY)
-            & (mat_v != MAT_STEAM)
-            & (mat_v != MAT_CLOUD)
-            & (mat_v != MAT_WATER)
-            & (mat_v != MAT_ICE)
-        )
-        canvas[solid_opaque] = rgb[solid_opaque]
-
-        if np.any(is_water):
-            canvas[is_water] = canvas[is_water] * 0.14 + rgb[is_water] * 0.86
-        is_ice = mat_v == MAT_ICE
-        if np.any(is_ice):
-            canvas[is_ice] = canvas[is_ice] * 0.16 + rgb[is_ice] * 0.84
-
-        # Translucent STEAM alpha-blending (billowy silver-white mist tinted by horizon)
-        is_steam = mat_v == MAT_STEAM
-        if np.any(is_steam):
-            sa = np.clip(life_v[is_steam].astype(np.float32) / 38.0, 0.18, 0.78)[:, np.newaxis]
-            steam_col = rgb[is_steam] * 0.84 + hor_c * 0.16
-            canvas[is_steam] = canvas[is_steam] * (1.0 - sa) + steam_col * sa
-
-        # Translucent CLOUD alpha-blending (sunlit rounded tops, shaded rain-bellied undersides!)
-        is_cloud = mat_v == MAT_CLOUD
-        if np.any(is_cloud):
-            ca = np.clip(0.58 + life_v[is_cloud].astype(np.float32) / 240.0, 0.58, 0.88)[:, np.newaxis]
-            cloud_col = rgb[is_cloud].copy()
-            # Shade lower cloud belly slightly darker than sunlit top edge
-            is_belly = (above_mat == MAT_CLOUD)[is_cloud]
-            cloud_col[is_belly] *= 0.80
-            if storm > 0.05:
-                cloud_col = cloud_col * (1.0 - storm * 0.54) + np.array([54.0, 64.0, 92.0], dtype=np.float32) * (storm * 0.54)
-            cloud_col = cloud_col * 0.80 + hor_c * 0.20
-            canvas[is_cloud] = canvas[is_cloud] * (1.0 - ca) + cloud_col * ca
-
-        # 3. Fast 1-Pixel Luminous Glow Halo around emissive materials (Noita-style radiance!)
-        glow[:] = 0.0
+        # Track whether any emissive pixels need the 1-pixel glow halo
         has_glow = False
-        if np.any(is_lava):
-            glow[is_lava] = np.array([112.0, 42.0, 6.0], dtype=np.float32)
-            has_glow = True
-        if np.any(is_fire):
-            glow[is_fire] = np.array([94.0, 40.0, 8.0], dtype=np.float32)
-            has_glow = True
-        if np.any(is_ember):
-            glow[is_ember] = np.array([62.0, 30.0, 6.0], dtype=np.float32)
-            has_glow = True
-        if np.any(obs_hot):
-            oh_str = np.clip(life_v[obs_hot].astype(np.float32) / 84.0, 0.0, 1.0)[:, np.newaxis]
-            glow[obs_hot] = np.array([64.0, 18.0, 88.0], dtype=np.float32) * oh_str
-            has_glow = True
-        if np.any(is_crys):
-            is_crys_am = is_crys & ((life_v & 1) == 1)
-            is_crys_cy = is_crys & ((life_v & 1) == 0)
-            if np.any(is_crys_cy):
-                glow[is_crys_cy] = np.array([14.0, 52.0, 64.0], dtype=np.float32)
-            if np.any(is_crys_am):
-                glow[is_crys_am] = np.array([56.0, 16.0, 68.0], dtype=np.float32)
-            has_glow = True
 
+        # OBSIDIAN: gleaming volcanic glass + LUT-indexed radiant cooling violet-magenta glow!
+        if counts[MAT_OBSIDIAN]:
+            idx = (mat_1d == MAT_OBSIDIAN).nonzero()[0]
+            c = _LUT_OBSIDIAN[var_1d[idx]]
+            lv = life_1d[idx]
+            hot_pos = (lv > 0).nonzero()[0]
+            if hot_pos.size:
+                hlv = lv[hot_pos]
+                c[hot_pos] = c[hot_pos] * _OBS_INV_HEAT_LUT[hlv] + _OBS_GLOW_COL_LUT[hlv]
+                if not has_glow:
+                    glow.fill(0.0)
+                    has_glow = True
+                glow_1d[idx[hot_pos]] = _OBS_GLOW44_LUT[hlv]
+            rim_pos = (_IS_ABOVE_EMPTY_LUT[above_1d[idx]] & (lv == 0)).nonzero()[0]
+            if rim_pos.size:
+                c[rim_pos] += _OBS_RIM_ADD
+            canvas_1d[idx] = c
+
+        # CRYSTAL: cyan-aqua vs amethyst-magenta facets with animated diamond twinkle + glow!
+        if counts[MAT_CRYSTAL]:
+            idx = (mat_1d == MAT_CRYSTAL).nonzero()[0]
+            c = _LUT_CRYSTAL[var_1d[idx]]
+            is_am = (life_1d[idx] & 1) == 1
+            am_pos = is_am.nonzero()[0]
+            if am_pos.size:
+                c[am_pos] = _CRYS_AMETHYST + (var_1d[idx[am_pos], np.newaxis].astype(np.float32) * np.float32(8.0))
+            glint_pos = (np.sin(self.__crys_phase_1d[idx] + np.float32(now * 4.8)) > np.float32(0.78)).nonzero()[0]
+            if glint_pos.size:
+                c[glint_pos] = _CRYS_GLINT
+            canvas_1d[idx] = c
+            if not has_glow:
+                glow.fill(0.0)
+                has_glow = True
+            if am_pos.size:
+                glow_1d[idx[am_pos]] = _GLOW_CRYS_AM_44
+            cy_pos = (~is_am).nonzero()[0]
+            if cy_pos.size:
+                glow_1d[idx[cy_pos]] = _GLOW_CRYS_CY_44
+
+        # LAVA: incandescent pulsing molten core & deep crimson crust + warm glow!
+        if counts[MAT_LAVA]:
+            idx = (mat_1d == MAT_LAVA).nonzero()[0]
+            p = self.__lava_phase_1d[idx] - np.float32(now * 4.2) + var_1d[idx].astype(np.float32) * np.float32(1.4)
+            np.sin(p, out=p)
+            p *= np.float32(0.5)
+            p += np.float32(0.5)
+            p3 = p[:, np.newaxis]
+            c = _LAVA_CRUST * (np.float32(1.0) - p3) + _LAVA_CORE * p3
+            surf_pos = _IS_ABOVE_OPEN_LUT[above_1d[idx]].nonzero()[0]
+            if surf_pos.size:
+                c[surf_pos] += _LAVA_SURF_ADD
+            canvas_1d[idx] = c
+            if not has_glow:
+                glow.fill(0.0)
+                has_glow = True
+            glow_1d[idx] = _GLOW_LAVA_44
+
+        # FIRE: 1-lookup temperature ramp + glow!
+        if counts[MAT_FIRE]:
+            idx = (mat_1d == MAT_FIRE).nonzero()[0]
+            canvas_1d[idx] = _FIRE_COLOR_LUT[life_1d[idx]]
+            if not has_glow:
+                glow.fill(0.0)
+                has_glow = True
+            glow_1d[idx] = _GLOW_FIRE_44
+
+        # EMBER: 1-lookup flickering hot gold sparks + glow!
+        if counts[MAT_EMBER]:
+            idx = (mat_1d == MAT_EMBER).nonzero()[0]
+            canvas_1d[idx] = _EMBER_COLOR_LUT[life_1d[idx]]
+            if not has_glow:
+                glow.fill(0.0)
+                has_glow = True
+            glow_1d[idx] = _GLOW_EMBER_44
+
+        # WATER: pre-scaled 0.86 opacity, in-place shimmer, sparkling white-cyan waterfall foam!
+        if counts[MAT_WATER]:
+            idx = (mat_1d == MAT_WATER).nonzero()[0]
+            c = _LUT_WATER_86[var_1d[idx]]
+            sh = self.__water_phase_1d[idx] + np.float32(now * 3.8)
+            np.sin(sh, out=sh)
+            sh *= np.float32(0.16)
+            sh += np.float32(0.88)
+            c *= sh[:, np.newaxis]
+            surf_pos = _IS_ABOVE_EMPTY_LUT[above_1d[idx]].nonzero()[0]
+            if surf_pos.size:
+                c[surf_pos] += _WATER_SURF_ADD_86
+            foam_pos = ((life_1d[idx] >= _WATER_FOAM_BIT) | (below_1d[idx] == MAT_EMPTY)).nonzero()[0]
+            if foam_pos.size:
+                fp = self.__foam_phase_1d[idx[foam_pos]] - np.float32(now * 11.0)
+                np.sin(fp, out=fp)
+                fp *= np.float32(0.32 * 0.76)
+                fp += np.float32(0.68 * 0.76)
+                f3 = fp[:, np.newaxis]
+                c[foam_pos] = c[foam_pos] * (np.float32(1.0) - f3) + _FOAM_COL_86 * f3
+            bg = canvas_1d[idx]
+            bg *= np.float32(0.14)
+            bg += c
+            canvas_1d[idx] = bg
+
+        # ICE: translucent frosted water (pre-scaled 0.84)
+        if counts[MAT_ICE]:
+            idx = (mat_1d == MAT_ICE).nonzero()[0]
+            bg = canvas_1d[idx]
+            bg *= np.float32(0.16)
+            bg += _LUT_ICE_84[var_1d[idx]]
+            canvas_1d[idx] = bg
+
+        # STEAM: LUT alpha-blended silver-white mist tinted by horizon
+        if counts[MAT_STEAM]:
+            idx = (mat_1d == MAT_STEAM).nonzero()[0]
+            lv = life_1d[idx]
+            steam_col = _LUT_STEAM_84[var_1d[idx]] + hor_c * np.float32(0.16)
+            canvas_1d[idx] = canvas_1d[idx] * _STEAM_INV_ALPHA_LUT[lv] + steam_col * _STEAM_ALPHA_LUT[lv]
+
+        # CLOUD: top-band scan + LUT alpha-blending (sunlit tops, shaded rain-bellies!)
+        if counts[MAT_CLOUD]:
+            idx = (mat_1d[: self.__cloud_slice_end] == MAT_CLOUD).nonzero()[0]
+            if idx.size:
+                lv = life_1d[idx]
+                cloud_col = _LUT_CLOUD[var_1d[idx]]
+                belly_pos = (above_1d[idx] == MAT_CLOUD).nonzero()[0]
+                if belly_pos.size:
+                    cloud_col[belly_pos] *= np.float32(0.80)
+                if storm > 0.05:
+                    st54 = np.float32(storm * 0.54)
+                    cloud_col *= np.float32(1.0) - st54
+                    cloud_col += _CLOUD_STORM_TINT * st54
+                cloud_col *= np.float32(0.80)
+                cloud_col += hor_c * np.float32(0.20)
+                canvas_1d[idx] = canvas_1d[idx] * _CLOUD_INV_ALPHA_LUT[lv] + cloud_col * _CLOUD_ALPHA_LUT[lv]
+
+        # 3. Fast 1-Pixel Luminous Glow Halo around emissive materials (pre-scaled by 0.44!)
         if has_glow:
-            canvas[1:, :, :] += glow[:-1, :, :] * 0.44
-            canvas[:-1, :, :] += glow[1:, :, :] * 0.44
-            canvas[:, 1:, :] += glow[:, :-1, :] * 0.44
-            canvas[:, :-1, :] += glow[:, 1:, :] * 0.44
+            canvas[1:, :, :] += glow[:-1, :, :]
+            canvas[:-1, :, :] += glow[1:, :, :]
+            canvas[:, 1:, :] += glow[:, :-1, :]
+            canvas[:, :-1, :] += glow[:, 1:, :]
 
         # 4. Electric Lightning Bolt & Atmospheric Flash Overlay
         if self.__lightning_alpha > 0.02 and self.__lightning_pts:
-            la = self.__lightning_alpha
-            flash = (la ** 2.0) * 42.0
-            canvas += np.array([flash * 0.78, flash * 0.90, flash * 1.15], dtype=np.float32)
-            bolt_core = np.array([242.0, 250.0, 255.0], dtype=np.float32) * la
-            bolt_halo = np.array([72.0, 168.0, 255.0], dtype=np.float32) * (la * 0.65)
+            la = np.float32(self.__lightning_alpha)
+            canvas += _LIGHTNING_FLASH_RGB * np.float32((self.__lightning_alpha ** 2.0) * 42.0)
+            bolt_core = _BOLT_CORE_RGB * la
+            bolt_halo = _BOLT_HALO_RGB * (la * np.float32(0.65))
             for bx, by in self.__lightning_pts:
                 if 0 <= bx < w and 0 <= by < h:
                     canvas[by, bx] = np.maximum(canvas[by, bx], bolt_core)
@@ -2177,8 +2822,8 @@ class SandWorld(Screensaver):
                     if bx < w - 1:
                         canvas[by, bx + 1] += bolt_halo
 
-        frame = np.clip(canvas, 0.0, 255.0).astype(np.uint8)
-        self._led_frame_player.play_frame(frame)
+        canvas.clip(0.0, 255.0, out=canvas)
+        self._led_frame_player.play_frame(canvas.astype(np.uint8))
 
     # ------------------------------------------------------------------
     # MAIN TICK LOOP & METADATA
