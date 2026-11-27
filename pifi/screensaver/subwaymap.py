@@ -112,19 +112,40 @@ TRUNK_PRIORITY: dict[str, int] = {
     'SHUTTLE': 10,
 }
 
-# Express/local corridor pairs for live overtake detection: (express, local)
-OVERTAKE_PAIRS: frozenset[tuple[str, str]] = frozenset({
-    ('4', '2'), ('4', '3'), ('5', '2'), ('5', '3'),
-    ('4', '6'), ('5', '6'),
-    ('2', '1'), ('3', '1'),
-    ('A', 'C'), ('A', 'E'),
-    ('B', 'Q'), ('D', 'R'), ('N', 'R'), ('Q', 'R'),
-    ('D', 'N'),
-})
+# Ambient dark-glass Vignelli geography palette (visible on 7-bit LED & terminal)
+WATER_COLOR = np.array([9.0, 26.0, 54.0], dtype=np.float32)
+SHORE_COLOR = np.array([22.0, 56.0, 102.0], dtype=np.float32)
+PARK_COLOR = np.array([8.0, 30.0, 16.0], dtype=np.float32)
+PARK_EDGE_COLOR = np.array([16.0, 52.0, 28.0], dtype=np.float32)
+BRIDGE_DECK_COLOR = np.array([50.0, 60.0, 76.0], dtype=np.float32)
+BRIDGE_TOWER_COLOR = np.array([86.0, 98.0, 118.0], dtype=np.float32)
 
-# Ambient dark-glass context colors
-WATER_COLOR = np.array([3.5, 8.5, 17.5], dtype=np.float32)
-PARK_COLOR = np.array([4.0, 13.0, 7.5], dtype=np.float32)
+# Routes whose official MTA circular bullets use dark glyphs on bright fills
+DARK_TEXT_ROUTES: frozenset[str] = frozenset({'N', 'Q', 'R', 'W', 'G'})
+
+# Iconic NYC bridge spans across the East River (x0, y0, x1, y1) — strict octilinear!
+# Drawn over water & beneath track lines so trains visibly cross bridges vs tunnels.
+BRIDGE_SEGMENTS: tuple[tuple[float, float, float, float], ...] = (
+    # Queensboro Bridge (flanking N/W crossing across East River & Roosevelt Island)
+    (96.0, 84.0, 114.0, 84.0),
+    (96.0, 88.0, 114.0, 88.0),
+    # Williamsburg Bridge (flanking M / J / Z crossing from Delancey to Marcy)
+    (96.0, 134.0, 115.0, 134.0),
+    (96.0, 140.0, 115.0, 140.0),
+    # Manhattan Bridge (45 deg diagonal flanking Orange B/D & Yellow N/Q spans)
+    (97.0, 140.0, 114.0, 157.0),
+    (95.0, 154.0, 112.0, 171.0),
+    # Brooklyn Bridge (iconic neighbor just south of Manhattan Bridge)
+    (94.0, 157.0, 108.0, 171.0),
+)
+
+# Subtle stone/steel bridge tower piers near shorelines (visible when zoomed in)
+BRIDGE_TOWERS: tuple[tuple[float, float], ...] = (
+    (98.0, 86.0), (112.0, 86.0),
+    (98.0, 137.0), (113.0, 137.0),
+    (98.0, 148.0), (112.0, 162.0),
+    (97.0, 160.0), (106.0, 169.0),
+)
 
 
 # ---------------------------------------------------------------------------
@@ -1002,9 +1023,9 @@ class CameraVista:
     cy: float
     zoom: float           # world units / pixel at reference 64x32 display
     accent_route: str = ''
-    accent_route2: str = ''
     target_train_id: str = ''
     target_stop_id: str = ''
+    follow_train: bool = False
 
 
 # Curated NYC Vignelli vistas (always anchored on HOME Prospect Heights!)
@@ -1020,11 +1041,11 @@ VISTA_HOME = CameraVista(
 
 CURATED_VISTAS: tuple[CameraVista, ...] = (
     CameraVista('barclays', 'BARCLAYS', 120.5, 182.5, 1.00),
-    CameraVista('lower_manh', 'BRIDGES', 100.0, 156.0, 1.50),
+    CameraVista('lower_manh', 'BRIDGES', 102.0, 152.0, 1.45),
     CameraVista('times_sq', 'TIMES SQ', 92.0, 106.5, 1.42),
     CameraVista('14_st', '14 ST / L', 108.0, 122.0, 1.38),
-    CameraVista('queensboro', 'QUEENS', 142.0, 96.0, 1.36),
-    CameraVista('nyc_overview', 'NYC LIVE', 150.0, 146.0, 3.85),
+    CameraVista('queensboro', 'QUEENS', 126.0, 92.0, 1.38),
+    CameraVista('nyc_overview', 'NYC LIVE', 132.0, 146.0, 3.85),
 )
 
 
@@ -1334,28 +1355,52 @@ def _compute_context_masks(
     wx: NDArray[np.float32],
     wy: NDArray[np.float32],
 ) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
-    """Return (water_mask, park_mask) on the (H, W) world coordinate grid."""
-    # Hudson River (west of Manhattan)
-    hudson = (wx >= 42.0) & (wx <= 66.5) & (wy >= 10.0) & (wy <= 165.0)
-    # Upper New York Bay (south of Manhattan tip, west of Brooklyn shoreline)
-    upper_bay = (wy > 165.0) & (wy <= 256.0) & (wx >= 38.0) & (wx <= 104.0 - 0.12 * (wy - 165.0))
-    # East River channel (Manhattan east edge x=97.5 -> Queens/Brooklyn west edge x=111.5)
-    east_river_upper = (wx >= 97.5) & (wx <= 111.5) & (wy >= 52.0) & (wy <= 164.0)
-    # East River bend around tip of Manhattan into Upper Bay (45 deg diagonal channel)
-    east_river_bend = (
-        (wy >= 156.0)
-        & (wy <= 178.0)
-        & ((wx + wy) >= 254.0)
-        & ((wx + wy) <= 274.0)
-        & (wx >= 84.0)
-        & (wx <= 112.0)
+    """Return (water_mask, park_mask) shaping Manhattan, Brooklyn, Queens & Bronx."""
+    # Hudson River (west of Manhattan, crisp Vignelli western shoreline at x=67.5)
+    hudson = (wx >= 10.0) & (wx <= 67.5) & (wy >= 6.0) & (wy <= 165.0)
+
+    # Upper New York Bay & NY Harbor (south of Manhattan Battery tip, west of Brooklyn)
+    # Tapered Brooklyn waterfront curving cleanly from Red Hook past Bay Ridge
+    bk_shore_x = np.where(
+        wy <= 185.0,
+        103.0,
+        np.where(wy <= 215.0, 103.0 + 0.30 * (wy - 185.0), 112.0),
     )
-    # Thin Harlem River separating Upper Manhattan from Bronx
-    harlem_river = (wy >= 49.0) & (wy <= 52.5) & (wx >= 79.0) & (wx <= 98.0)
+    upper_bay = (wy > 165.0) & (wy <= 275.0) & (wx >= 10.0) & (wx <= bk_shore_x)
 
-    water = hudson | upper_bay | east_river_upper | east_river_bend | harlem_river
+    # Rounded/chamfered Battery tip water wrap (southeast & southwest of tip at (80, 163))
+    battery_sw = (wy >= 158.0) & (wy <= 168.0) & ((wx - wy) <= -86.0) & (wx >= 64.0)
 
-    # Central Park (classic Vignelli rectangle)
+    # East River main channel (between Manhattan x=96.5 and Queens/Brooklyn x=112.5)
+    east_river_upper = (wx >= 96.5) & (wx <= 112.5) & (wy >= 51.0) & (wy <= 159.0)
+    # Roosevelt Island sliver inside the East River (classic Vignelli detail!)
+    roosevelt_isl = (wx >= 102.5) & (wx <= 105.5) & (wy >= 74.0) & (wy <= 91.0)
+
+    # East River bend around Lower Manhattan into Upper Bay (45 deg Vignelli channel)
+    east_river_bend = (
+        (wy >= 152.0)
+        & (wy <= 178.0)
+        & ((wx + wy) >= 253.0)
+        & ((wx + wy) <= 273.0)
+        & (wx >= 84.0)
+        & (wx <= 113.0)
+    )
+
+    # Harlem River separating Upper Manhattan from The Bronx
+    harlem_river = (wy >= 48.0) & (wy <= 52.0) & (wx >= 78.5) & (wx <= 100.0)
+
+    # Newtown Creek notch between LIC/Queens and Greenpoint/Brooklyn
+    newtown_creek = (wy >= 102.0) & (wy <= 104.5) & (wx >= 111.5) & (wx <= 122.0)
+
+    # Atlantic Ocean south of Coney Island / Brighton Beach
+    atlantic = (wy >= 250.5) & (wx >= 100.0) & (wx <= 260.0)
+
+    water = (
+        (hudson | upper_bay | battery_sw | east_river_upper | east_river_bend | harlem_river | newtown_creek | atlantic)
+        & (~roosevelt_isl)
+    )
+
+    # Central Park (classic Vignelli rectangle in mid-Manhattan)
     central_park = (wx >= 79.0) & (wx <= 89.0) & (wy >= 63.0) & (wy <= 85.0)
     # Prospect Park (iconic chamfered Vignelli polygon right SW of Prospect Heights!)
     prospect_park = (
@@ -1408,15 +1453,14 @@ class SubwayMap(Screensaver):
         # Trains & calm spotlight events
         self._trains: list[TrainState] = []
         self._using_live: bool = False
-        self._last_overtake_check: float = 0.0
-        self._prev_pair_along: dict[tuple[str, str], float] = {}
-        # (sim_t, wx, wy, exp_route, loc_route)
-        self._recent_overtakes: list[tuple[float, float, float, str, str]] = []
         self._spotlighted_trains: dict[str, float] = {}  # train_id -> sim_time last spotlighted
         self._spotlighted_stops: dict[str, float] = {}   # stop_id -> sim_time last spotlighted
         self._arrival_ripples: list[ArrivalRipple] = []
         self._arrival_rippled_target: str = ''
-        self._want_event_next: bool = True
+        self._director_phase: int = 0  # rotates: 0=follow, 1=curated, 2=arrival, 3=curated
+        self._follow_stop_label: str = ''
+        self._follow_last_stop_id: str = ''
+        self._follow_lock_t: float = 0.0
 
         # Background MTA GTFS-RT fetcher state
         self._stop_event = threading.Event()
@@ -1455,14 +1499,14 @@ class SubwayMap(Screensaver):
         self._rng = random.Random(int(time.time() * 1000) & 0xFFFFFFFF)
         self._sim_time = 0.0
         self._using_live = False
-        self._last_overtake_check = 0.0
-        self._prev_pair_along.clear()
-        self._recent_overtakes.clear()
         self._spotlighted_trains.clear()
         self._spotlighted_stops.clear()
         self._arrival_ripples.clear()
         self._arrival_rippled_target = ''
-        self._want_event_next = True
+        self._director_phase = 0
+        self._follow_stop_label = ''
+        self._follow_last_stop_id = ''
+        self._follow_lock_t = 0.0
 
         # Reset camera directly at HOME: Prospect Heights
         self._current_vista = VISTA_HOME
@@ -1500,7 +1544,6 @@ class SubwayMap(Screensaver):
         self._sim_time += self._dt
         self._consume_live_snapshot()
         self._update_trains(self._dt)
-        self._detect_overtakes()
         self._update_camera()
         frame = self._render_frame()
         self._led_frame_player.play_frame(frame)
@@ -1600,7 +1643,6 @@ class SubwayMap(Screensaver):
         if merged:
             self._trains = merged
             self._using_live = True
-            self._prev_pair_along.clear()
 
     # ------------------------------------------------------------------
     # Authentic Synthetic NYC Subway Simulation (Immediate / Offline)
@@ -1684,14 +1726,27 @@ class SubwayMap(Screensaver):
             self._update_synthetic_trains(dt)
 
     def _emit_spotlight_ripple_if_matching(self, train: TrainState, stop_id: str) -> None:
-        """Emit one gentle line-colored ripple when the spotlighted train pulls into its station."""
+        """Emit one gentle line-colored ripple when a spotlighted or followed train docks."""
         if self._in_transition:
             return
         vista = self._current_vista
-        if not vista.target_stop_id:
-            return
         ripple_key = f'{vista.key}:{train.train_id}:{stop_id}'
         if self._arrival_rippled_target == ripple_key:
+            return
+
+        if vista.follow_train and vista.target_train_id == train.train_id:
+            self._arrival_rippled_target = ripple_key
+            self._arrival_ripples.append(
+                ArrivalRipple(
+                    wx=train.wx,
+                    wy=train.wy,
+                    color=ROUTE_COLORS[train.route],
+                    start_t=self._sim_time,
+                )
+            )
+            return
+
+        if not vista.target_stop_id:
             return
         matches_train = vista.target_train_id == train.train_id
         matches_stop = stop_id == vista.target_stop_id
@@ -1819,53 +1874,16 @@ class SubwayMap(Screensaver):
                 lead_dist = train.dist
 
     # ------------------------------------------------------------------
-    # Express Overtake Detection (Live + Synthetic)
+    # Cinematic Camera Director (Zoom-Out -> Pan -> Zoom-In + 3P Follow)
     # ------------------------------------------------------------------
-    def _detect_overtakes(self) -> None:
-        if (self._sim_time - self._last_overtake_check) < 0.20:
-            return
-        self._last_overtake_check = self._sim_time
+    def _find_train(self, train_id: str) -> TrainState | None:
+        if not train_id:
+            return None
+        for t in self._trains:
+            if t.train_id == train_id:
+                return t
+        return None
 
-        # Prune stale overtake records (> 7s old)
-        self._recent_overtakes = [
-            ev for ev in self._recent_overtakes if (self._sim_time - ev[0]) <= 7.0
-        ]
-
-        # Separate express and local trains in core corridors
-        exp_trains = [t for t in self._trains if t.route in ('4', '5', '2', '3', 'A', 'B', 'D', 'N', 'Q')]
-        loc_trains = [t for t in self._trains if t.route in ('1', '2', '3', '6', 'C', 'E', 'Q', 'R', 'N')]
-
-        new_along: dict[tuple[str, str], float] = {}
-        for exp in exp_trains:
-            for loc in loc_trains:
-                if (exp.route, loc.route) not in OVERTAKE_PAIRS:
-                    continue
-                dx = exp.wx - loc.wx
-                dy = exp.wy - loc.wy
-                if abs(dx) > 10.0 or abs(dy) > 10.0:
-                    continue
-                # Same heading check
-                dot = exp.ux * loc.ux + exp.uy * loc.uy
-                if dot < 0.55:
-                    continue
-                # Perpendicular separation check (parallel corridor)
-                perp = abs(dx * (-exp.uy) + dy * exp.ux)
-                if perp > 5.2:
-                    continue
-                along = dx * exp.ux + dy * exp.uy
-                pair_key = (exp.train_id, loc.train_id)
-                new_along[pair_key] = along
-                prev = self._prev_pair_along.get(pair_key)
-                if prev is not None and prev < 0.0 <= along:
-                    exp.overtake_flash = 1.0
-                    loc.overtake_flash = 0.85
-                    self._recent_overtakes.append((self._sim_time, exp.wx, exp.wy, exp.route, loc.route))
-
-        self._prev_pair_along = new_along
-
-    # ------------------------------------------------------------------
-    # Cinematic Camera Director (Parabolic Zoom-Out -> Pan -> Zoom-In)
-    # ------------------------------------------------------------------
     def _update_camera(self) -> None:
         if self._home_only:
             self._cam_x = VISTA_HOME.cx
@@ -1881,7 +1899,13 @@ class SubwayMap(Screensaver):
             s = u * u * u * (u * (6.0 * u - 15.0) + 10.0)
 
             x0, y0, z0 = self._trans_from
+            # If flying to a 3P Follow-Cam target, track the live moving train in flight!
             x1, y1, z1 = self._trans_to.cx, self._trans_to.cy, self._trans_to.zoom
+            if self._trans_to.follow_train and self._trans_to.target_train_id:
+                followed = self._find_train(self._trans_to.target_train_id)
+                if followed is not None:
+                    x1 = followed.wx + followed.ux * 4.5
+                    y1 = followed.wy + followed.uy * 2.5
 
             self._cam_x = x0 + (x1 - x0) * s
             self._cam_y = y0 + (y1 - y0) * s
@@ -1906,8 +1930,17 @@ class SubwayMap(Screensaver):
                 self._dwell_start_t = self._sim_time
                 self._label_start_t = self._sim_time
                 self._arrival_rippled_target = ''
-                # If arriving directly at a train already docked at our spotlight stop, emit one soft ripple
-                if self._current_vista.target_stop_id:
+                self._follow_lock_t = self._sim_time
+                self._follow_last_stop_id = ''
+                self._follow_stop_label = ''
+                if self._current_vista.follow_train:
+                    followed = self._find_train(self._current_vista.target_train_id)
+                    if followed is not None:
+                        sid = followed.next_stop_id or followed.current_stop_id
+                        if sid and sid in STOP_NAMES:
+                            self._follow_last_stop_id = sid
+                            self._follow_stop_label = STOP_NAMES[sid]
+                elif self._current_vista.target_stop_id:
                     for t in self._trains:
                         if t.train_id == self._current_vista.target_train_id and t.dwelling:
                             self._emit_spotlight_ripple_if_matching(t, self._current_vista.target_stop_id)
@@ -1915,8 +1948,31 @@ class SubwayMap(Screensaver):
         else:
             dwell_elapsed = self._sim_time - self._dwell_start_t
             target_dwell = self._dwell_duration
-            if self._current_vista.target_stop_id:
+
+            if self._current_vista.follow_train:
+                target_dwell = max(self._dwell_duration, 15.0)
+                followed = self._find_train(self._current_vista.target_train_id)
+                if followed is None:
+                    # Followed train left the live feed — glide cleanly to next vista
+                    self._start_transition(self._pick_next_vista())
+                    return
+                # Smoothly ride along with a gentle forward look-ahead
+                goal_x = followed.wx + followed.ux * 4.5
+                goal_y = followed.wy + followed.uy * 2.5
+                lerp = min(1.0, self._dt * 3.8)
+                self._cam_x += (goal_x - self._cam_x) * lerp
+                self._cam_y += (goal_y - self._cam_y) * lerp
+                self._cam_zoom = self._current_vista.zoom
+
+                # Refresh next/arriving stop name quietly whenever train enters a new stop segment
+                sid = followed.current_stop_id if followed.dwelling else (followed.next_stop_id or followed.current_stop_id)
+                if sid and sid in STOP_NAMES and sid != self._follow_last_stop_id:
+                    self._follow_last_stop_id = sid
+                    self._follow_stop_label = STOP_NAMES[sid]
+                    self._label_start_t = self._sim_time
+            elif self._current_vista.target_stop_id:
                 target_dwell = min(self._dwell_duration, 9.5)
+
             if dwell_elapsed >= target_dwell:
                 next_vista = self._pick_next_vista()
                 self._start_transition(next_vista)
@@ -1926,6 +1982,48 @@ class SubwayMap(Screensaver):
         self._trans_start_t = self._sim_time
         self._trans_from = (self._cam_x, self._cam_y, self._cam_zoom)
         self._trans_to = target
+
+    def _pick_follow_vista(self) -> CameraVista | None:
+        """Pick an actively moving train for a 3rd-person Follow-Cam ride."""
+        candidates: list[tuple[float, TrainState]] = []
+        for t in self._trains:
+            if (self._sim_time - self._spotlighted_trains.get(t.train_id, -999.0)) < EVENT_SPOTLIGHT_COOLDOWN_SEC:
+                continue
+            if t.dwelling or abs(t.speed) < 0.06:
+                continue
+            track = ROUTE_TRACKS.get(t.route)
+            if track is None:
+                continue
+            # Avoid trains about to hit a terminus immediately
+            rem = (track.total_len - t.dist) if t.direction > 0 else t.dist
+            if rem < 10.0:
+                continue
+            # Prefer scenic core corridors (Prospect Hts, Bridges, Midtown, East River, L/G/S)
+            in_core = (68.0 <= t.wx <= 188.0) and (76.0 <= t.wy <= 216.0)
+            if not in_core:
+                continue
+            home_dist = math.hypot(t.wx - HOME_POS[0], t.wy - HOME_POS[1])
+            bridge_bonus = -18.0 if (94.0 <= t.wx <= 118.0 and 82.0 <= t.wy <= 176.0) else 0.0
+            score = home_dist * 0.25 + bridge_bonus + self._rng.uniform(0.0, 22.0)
+            candidates.append((score, t))
+
+        if not candidates:
+            return None
+        candidates.sort(key=lambda item: item[0])
+        _, chosen = candidates[0]
+        self._spotlighted_trains[chosen.train_id] = self._sim_time
+        sid = chosen.next_stop_id or chosen.current_stop_id
+        stop_label = STOP_NAMES.get(sid, '')
+        return CameraVista(
+            key=f'follow_{chosen.train_id}',
+            label=stop_label,
+            cx=chosen.wx + chosen.ux * 4.5,
+            cy=chosen.wy + chosen.uy * 2.5,
+            zoom=1.00,
+            accent_route=chosen.route,
+            target_train_id=chosen.train_id,
+            follow_train=True,
+        )
 
     def _pick_arrival_vista(self) -> CameraVista | None:
         """Pick an approaching or arriving train at a named station for a calm spotlight."""
@@ -1959,11 +2057,10 @@ class SubwayMap(Screensaver):
         _, chosen, sid, sx, sy = candidates[0]
         self._spotlighted_trains[chosen.train_id] = self._sim_time
         self._spotlighted_stops[sid] = self._sim_time
-        r_lbl = 'S' if chosen.route in ('FS', 'GS') else chosen.route
         stop_name = STOP_NAMES[sid]
         return CameraVista(
             key=f'arr_{chosen.train_id}_{sid}',
-            label=f'{r_lbl} {stop_name}',
+            label=stop_name,
             cx=round(sx) + 0.5,
             cy=round(sy) + 0.5,
             zoom=1.00,
@@ -1980,31 +2077,19 @@ class SubwayMap(Screensaver):
 
         self._hops_since_home += 1
 
-        # Alternate smoothly between live events (express pass / station arrival) and curated vistas
-        try_event = self._want_event_next
-        self._want_event_next = not self._want_event_next
+        # Clean rotation: 3P Follow-Cam -> Curated Vista -> Station Arrival -> Curated Vista
+        phase = self._director_phase % 4
+        self._director_phase += 1
 
-        if try_event:
-            # 1) Live express overtake / parallel pass
-            if self._recent_overtakes:
-                _t0, ox, oy, exp_r, loc_r = self._recent_overtakes[-1]
-                self._recent_overtakes.clear()
-                return CameraVista(
-                    key=f'pass_{exp_r}_{loc_r}',
-                    label=f'{exp_r} PASS {loc_r}',
-                    cx=round(ox) + 0.5,
-                    cy=round(oy) + 0.5,
-                    zoom=1.00,
-                    accent_route=exp_r,
-                    accent_route2=loc_r,
-                )
-
-            # 2) Calm live station arrival (names line & stop!)
+        if phase == 0:
+            follow = self._pick_follow_vista()
+            if follow is not None:
+                return follow
+        elif phase == 2:
             arrival = self._pick_arrival_vista()
             if arrival is not None:
                 return arrival
 
-        # 3) Curated NYC Vignelli vistas in clean rotation
         vista = CURATED_VISTAS[self._vista_cursor % len(CURATED_VISTAS)]
         self._vista_cursor += 1
         return vista
@@ -2016,7 +2101,8 @@ class SubwayMap(Screensaver):
         zoom: float,
         label: str = '',
         accent_route: str = '',
-        accent_route2: str = '',
+        follow_train: bool = False,
+        target_train_id: str = '',
         in_transition: bool = False,
     ) -> None:
         """Position camera deterministically (useful for testing/contact sheets)."""
@@ -2031,28 +2117,37 @@ class SubwayMap(Screensaver):
             cy=cy,
             zoom=zoom,
             accent_route=accent_route,
-            accent_route2=accent_route2,
+            target_train_id=target_train_id,
+            follow_train=follow_train,
         )
         self._dwell_start_t = self._sim_time
+        self._follow_lock_t = self._sim_time - 1.0
+        self._follow_stop_label = label if follow_train else ''
         self._label_start_t = self._sim_time - 0.8 if label else -99.0
         self._cached_map_key = None
 
     # ------------------------------------------------------------------
     # Rendering Pipeline (Vectorized Static Map Cache + Live Interlocking)
     # ------------------------------------------------------------------
-    def _world_to_screen(self, wx: float, wy: float, eff_zoom: float) -> tuple[float, float]:
-        sx = (wx - self._cam_x) / eff_zoom + (self._width * 0.5) - 0.5
-        sy = (wy - self._cam_y) / eff_zoom + (self._height * 0.5) - 0.5
+    def _world_to_screen(
+        self,
+        wx: float,
+        wy: float,
+        cam_x: float,
+        cam_y: float,
+        eff_zoom: float,
+    ) -> tuple[float, float]:
+        sx = (wx - cam_x) / eff_zoom + (self._width * 0.5) - 0.5
+        sy = (wy - cam_y) / eff_zoom + (self._height * 0.5) - 0.5
         return sx, sy
 
-    def _render_static_map(self, eff_zoom: float) -> NDArray[np.float32]:
-        """Render background water/parks, crisp Vignelli tracks, and hub ticks."""
+    def _render_static_map(self, cam_x: float, cam_y: float, eff_zoom: float) -> NDArray[np.float32]:
+        """Render water, crisp 1px Vignelli coastlines, parks, bridges, tracks & hubs."""
         w, h = self._width, self._height
-        # Quantized cache key prevents redundant redraws while dwelling (80% of frames!)
         moving_flag = 1 if self._in_transition else 0
         cache_key = (
-            int(round(self._cam_x * 20.0)),
-            int(round(self._cam_y * 20.0)),
+            int(round(cam_x * 20.0)),
+            int(round(cam_y * 20.0)),
             int(round(eff_zoom * 200.0)),
             moving_flag,
         )
@@ -2061,22 +2156,70 @@ class SubwayMap(Screensaver):
 
         buf = np.zeros((h, w, 3), dtype=np.float32)
 
-        # 1) Whisper-dark water channels & Central/Prospect Park polygons
-        gx = self._px_offset * eff_zoom + self._cam_x
-        gy = self._py_offset * eff_zoom + self._cam_y
+        # 1) Deep Prussian water + automatic 1px Vignelli coastline contours + parks
+        gx = self._px_offset * eff_zoom + cam_x
+        gy = self._py_offset * eff_zoom + cam_y
         wx_grid = np.broadcast_to(gx[None, :], (h, w))
         wy_grid = np.broadcast_to(gy[:, None], (h, w))
         water_mask, park_mask = _compute_context_masks(wx_grid, wy_grid)
-        buf[water_mask] = WATER_COLOR
-        buf[park_mask] = PARK_COLOR
 
-        # 2) Octilinear Vignelli track lines
+        buf[water_mask] = WATER_COLOR
+
+        # Morphological 4-neighbor shoreline edge on water pixels adjacent to land!
+        if h >= 3 and w >= 3 and np.any(water_mask):
+            interior = water_mask.copy()
+            interior[1:, :] &= water_mask[:-1, :]
+            interior[:-1, :] &= water_mask[1:, :]
+            interior[:, 1:] &= water_mask[:, :-1]
+            interior[:, :-1] &= water_mask[:, 1:]
+            shore_mask = water_mask & (~interior)
+            buf[shore_mask] = SHORE_COLOR
+
+        if np.any(park_mask):
+            buf[park_mask] = PARK_COLOR
+            if h >= 3 and w >= 3:
+                p_int = park_mask.copy()
+                p_int[1:, :] &= park_mask[:-1, :]
+                p_int[:-1, :] &= park_mask[1:, :]
+                p_int[:, 1:] &= park_mask[:, :-1]
+                p_int[:, :-1] &= park_mask[:, 1:]
+                buf[park_mask & (~p_int)] = PARK_EDGE_COLOR
+
+        inv_zoom = 1.0 / eff_zoom
+        cx_shift = w * 0.5 - 0.5
+        cy_shift = h * 0.5 - 0.5
+        ref_zoom = self._cam_zoom
+        use_aa = self._in_transition and ref_zoom < 3.0
+
+        # 2) Subtle architectural East River bridge decks & piers (drawn over water, under tracks!)
+        bridge_gain = 1.0 if ref_zoom <= 1.8 else 0.78
+        bridge_col = BRIDGE_DECK_COLOR * bridge_gain
+        for bx0, by0, bx1, by1 in BRIDGE_SEGMENTS:
+            sx0 = (bx0 - cam_x) * inv_zoom + cx_shift
+            sy0 = (by0 - cam_y) * inv_zoom + cy_shift
+            sx1 = (bx1 - cam_x) * inv_zoom + cx_shift
+            sy1 = (by1 - cam_y) * inv_zoom + cy_shift
+            if max(sx0, sx1) < -2.0 or min(sx0, sx1) > w + 1.0 or max(sy0, sy1) < -2.0 or min(sy0, sy1) > h + 1.0:
+                continue
+            if use_aa:
+                self._draw_segment_soft(buf, sx0, sy0, sx1, sy1, bridge_col)
+            else:
+                self._draw_segment_crisp(buf, sx0, sy0, sx1, sy1, bridge_col)
+
+        if ref_zoom <= 2.2:
+            for tx, ty in BRIDGE_TOWERS:
+                px = int(round((tx - cam_x) * inv_zoom + cx_shift))
+                py = int(round((ty - cam_y) * inv_zoom + cy_shift))
+                if 0 <= px < w and 0 <= py < h:
+                    buf[py, px] = np.maximum(buf[py, px], BRIDGE_TOWER_COLOR)
+
+        # 3) Octilinear Vignelli track lines
         half_w = (w * 0.5 + 2.0) * eff_zoom
         half_h = (h * 0.5 + 2.0) * eff_zoom
-        vx0 = self._cam_x - half_w
-        vx1 = self._cam_x + half_w
-        vy0 = self._cam_y - half_h
-        vy1 = self._cam_y + half_h
+        vx0 = cam_x - half_w
+        vx1 = cam_x + half_w
+        vy0 = cam_y - half_h
+        vy1 = cam_y + half_h
 
         vis_mask = (
             (_SEG_MAX_X >= vx0)
@@ -2086,27 +2229,20 @@ class SubwayMap(Screensaver):
         )
         vis_indices = np.flatnonzero(vis_mask)
 
-        # Track brightness: gleaming smoked-glass ~36% zoomed in, ~24% wide overview
-        ref_zoom = self._cam_zoom
+        # Track brightness: gleaming smoked-glass ~38% zoomed in, ~26% wide overview
         if ref_zoom <= 1.2:
-            track_gain = 0.36
+            track_gain = 0.38
         elif ref_zoom >= 4.0:
-            track_gain = 0.24
+            track_gain = 0.26
         else:
             t_z = (ref_zoom - 1.2) / 2.8
-            track_gain = 0.36 - 0.12 * t_z
-
-        inv_zoom = 1.0 / eff_zoom
-        cx_shift = w * 0.5 - 0.5
-        cy_shift = h * 0.5 - 0.5
-
-        use_aa = self._in_transition and ref_zoom < 3.0
+            track_gain = 0.38 - 0.12 * t_z
 
         for idx in vis_indices:
-            sx0 = (float(_SEG_X0[idx]) - self._cam_x) * inv_zoom + cx_shift
-            sy0 = (float(_SEG_Y0[idx]) - self._cam_y) * inv_zoom + cy_shift
-            sx1 = (float(_SEG_X1[idx]) - self._cam_x) * inv_zoom + cx_shift
-            sy1 = (float(_SEG_Y1[idx]) - self._cam_y) * inv_zoom + cy_shift
+            sx0 = (float(_SEG_X0[idx]) - cam_x) * inv_zoom + cx_shift
+            sy0 = (float(_SEG_Y0[idx]) - cam_y) * inv_zoom + cy_shift
+            sx1 = (float(_SEG_X1[idx]) - cam_x) * inv_zoom + cx_shift
+            sy1 = (float(_SEG_Y1[idx]) - cam_y) * inv_zoom + cy_shift
 
             col = _SEG_COLORS[idx] * track_gain
 
@@ -2115,15 +2251,14 @@ class SubwayMap(Screensaver):
             else:
                 self._draw_segment_crisp(buf, sx0, sy0, sx1, sy1, col)
 
-        # 3) Subtle refined station ticks when zoomed into neighborhoods / hubs
+        # 4) Subtle refined station ticks when zoomed into neighborhoods / hubs
         if ref_zoom <= 1.65:
-            st_x = (_STATION_X - self._cam_x) * inv_zoom + cx_shift
-            st_y = (_STATION_Y - self._cam_y) * inv_zoom + cy_shift
+            st_x = (_STATION_X - cam_x) * inv_zoom + cx_shift
+            st_y = (_STATION_Y - cam_y) * inv_zoom + cy_shift
             ix = np.rint(st_x).astype(np.int32)
             iy = np.rint(st_y).astype(np.int32)
             in_bounds = (ix >= 0) & (ix < w) & (iy >= 0) & (iy < h)
             tick_col = np.array([102.0, 106.0, 114.0], dtype=np.float32)
-            # Blend subtle silver hub marker into the track pixel
             bx = ix[in_bounds]
             by = iy[in_bounds]
             buf[by, bx] = buf[by, bx] * 0.52 + tick_col * 0.58
@@ -2239,25 +2374,40 @@ class SubwayMap(Screensaver):
 
     def _render_frame(self) -> NDArray[np.uint8]:
         eff_zoom = self._cam_zoom * self._zoom_scale
-        base_map = self._render_static_map(eff_zoom)
+        # During 1:1 Follow-Cam, snap camera to half-pixel grid so Vignelli tracks
+        # stay 100% razor-sharp 1px with zero shimmer AND static map cache hits ~90%!
+        if not self._in_transition and self._current_vista.follow_train and abs(self._cam_zoom - 1.0) < 0.05:
+            render_cx = math.floor(self._cam_x) + 0.5
+            render_cy = math.floor(self._cam_y) + 0.5
+        else:
+            render_cx = self._cam_x
+            render_cy = self._cam_y
+
+        base_map = self._render_static_map(render_cx, render_cy, eff_zoom)
         buf = base_map.copy()
 
         # Draw HOME beacon (Prospect Pl & Washington Ave)
-        self._draw_home_beacon(buf, eff_zoom)
+        self._draw_home_beacon(buf, render_cx, render_cy, eff_zoom)
 
         # Draw live luminous train pulse packets + calm spotlight arrival ripples
-        self._draw_trains(buf, eff_zoom)
-        self._draw_arrival_ripples(buf, eff_zoom)
+        self._draw_trains(buf, render_cx, render_cy, eff_zoom)
+        self._draw_arrival_ripples(buf, render_cx, render_cy, eff_zoom)
 
-        # Optional quiet location tag (only on >= 48px wide displays, fades away cleanly)
+        # Vignelli circular MTA bullet + quiet station/location tag (skipped on < 48w)
         if self._show_labels and self._width >= 48 and not self._in_transition:
             self._draw_location_tag(buf)
 
         return np.clip(buf, 0.0, 255.0).astype(np.uint8)
 
-    def _draw_home_beacon(self, buf: NDArray[np.float32], eff_zoom: float) -> None:
+    def _draw_home_beacon(
+        self,
+        buf: NDArray[np.float32],
+        cam_x: float,
+        cam_y: float,
+        eff_zoom: float,
+    ) -> None:
         """Render the quiet pulsing warm-ivory beacon at Prospect Pl & Washington Ave."""
-        hx, hy = self._world_to_screen(HOME_POS[0], HOME_POS[1], eff_zoom)
+        hx, hy = self._world_to_screen(HOME_POS[0], HOME_POS[1], cam_x, cam_y, eff_zoom)
         ix = int(round(hx))
         iy = int(round(hy))
         w, h = self._width, self._height
@@ -2281,7 +2431,13 @@ class SubwayMap(Screensaver):
             if 0 <= ix < w and 0 <= iy < h:
                 buf[iy, ix] = ivory * (0.62 + 0.35 * pulse)
 
-    def _draw_trains(self, buf: NDArray[np.float32], eff_zoom: float) -> None:
+    def _draw_trains(
+        self,
+        buf: NDArray[np.float32],
+        cam_x: float,
+        cam_y: float,
+        eff_zoom: float,
+    ) -> None:
         """Render all visible trains as luminous directional pulse packets."""
         w, h = self._width, self._height
         ref_zoom = self._cam_zoom
@@ -2289,29 +2445,26 @@ class SubwayMap(Screensaver):
         inv_zoom = 1.0 / eff_zoom
         cx_shift = w * 0.5 - 0.5
         cy_shift = h * 0.5 - 0.5
+        followed_id = self._current_vista.target_train_id if (self._current_vista.follow_train and not self._in_transition) else ''
 
         for train in self._trains:
-            sx = (train.wx - self._cam_x) * inv_zoom + cx_shift
-            sy = (train.wy - self._cam_y) * inv_zoom + cy_shift
+            sx = (train.wx - cam_x) * inv_zoom + cx_shift
+            sy = (train.wy - cam_y) * inv_zoom + cy_shift
             if sx < -3.0 or sx > w + 2.0 or sy < -3.0 or sy > h + 2.0:
                 continue
 
             r, g, b = ROUTE_COLORS[train.route]
             body = np.array([float(r), float(g), float(b)], dtype=np.float32)
-            # Leading head pixel: hot luminous white-tinted core when zoomed in,
-            # richer saturated MTA color at wide overview to prevent pastel washout
-            flash = train.overtake_flash
-            base_white = 0.42 if tight_view else 0.22
-            white_mix = min(0.92, base_white + 0.48 * flash)
-            head = body * (1.0 - white_mix) + 255.0 * white_mix
+            is_followed = bool(followed_id and train.train_id == followed_id)
+            base_white = 0.65 if is_followed else (0.42 if tight_view else 0.22)
+            head = body * (1.0 - base_white) + 255.0 * base_white
 
             # Tail pixel(s) trailing along -u
             if tight_view and not train.dwelling:
-                # Subtle 2px fading trail + bright body + hot head
                 tx2 = int(round(sx - train.ux * 2.0))
                 ty2 = int(round(sy - train.uy * 2.0))
                 if 0 <= tx2 < w and 0 <= ty2 < h:
-                    buf[ty2, tx2] = np.maximum(buf[ty2, tx2], body * 0.52)
+                    buf[ty2, tx2] = np.maximum(buf[ty2, tx2], body * (0.72 if is_followed else 0.52))
 
             tx1 = int(round(sx - train.ux * 1.05))
             ty1 = int(round(sy - train.uy * 1.05))
@@ -2320,7 +2473,6 @@ class SubwayMap(Screensaver):
                 if tight_view:
                     buf[ty1, tx1] = np.maximum(buf[ty1, tx1], body * tail_gain)
                 else:
-                    # Painter blend at wide overview prevents multi-trunk white clipping
                     buf[ty1, tx1] = buf[ty1, tx1] * 0.25 + body * tail_gain
 
             hx = int(round(sx))
@@ -2331,15 +2483,22 @@ class SubwayMap(Screensaver):
                 else:
                     buf[hy, hx] = head
 
-            # Crisp momentary specular glint on express overtake!
-            if flash > 0.25 and tight_view:
-                glint = np.array([255.0, 255.0, 255.0], dtype=np.float32) * (flash * 0.55)
-                px = int(round(sx - train.uy))
-                py = int(round(sy + train.ux))
-                if 0 <= px < w and 0 <= py < h:
-                    buf[py, px] = np.maximum(buf[py, px], glint)
+            # Whisper-subtle breathing glow beside the followed train so your eye stays locked on it
+            if is_followed and tight_view:
+                glow = 0.22 + 0.14 * math.sin(self._sim_time * 3.2)
+                aura = (body * 0.55 + 255.0 * 0.45) * glow
+                for ox, oy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                    px, py = hx + ox, hy + oy
+                    if 0 <= px < w and 0 <= py < h:
+                        buf[py, px] = np.maximum(buf[py, px], aura)
 
-    def _draw_arrival_ripples(self, buf: NDArray[np.float32], eff_zoom: float) -> None:
+    def _draw_arrival_ripples(
+        self,
+        buf: NDArray[np.float32],
+        cam_x: float,
+        cam_y: float,
+        eff_zoom: float,
+    ) -> None:
         """Render delicate one-shot line-colored ripples on spotlighted station arrivals."""
         if not self._arrival_ripples or self._cam_zoom > 2.2:
             return
@@ -2353,13 +2512,12 @@ class SubwayMap(Screensaver):
             if age < 0.0 or age >= ARRIVAL_RIPPLE_DURATION:
                 continue
             p = age / ARRIVAL_RIPPLE_DURATION
-            # Gentle ease-out diamond expansion from Manhattan radius 1.0 -> 3.6
             rad = 1.0 + (1.0 - (1.0 - p) ** 2) * 2.6
             fade = ((1.0 - p) ** 1.4) * 0.72
             if fade <= 0.03:
                 continue
-            sx = (rp.wx - self._cam_x) * inv_zoom + cx_shift
-            sy = (rp.wy - self._cam_y) * inv_zoom + cy_shift
+            sx = (rp.wx - cam_x) * inv_zoom + cx_shift
+            sy = (rp.wy - cam_y) * inv_zoom + cy_shift
             ix = int(round(sx))
             iy = int(round(sy))
             col = np.array(rp.color, dtype=np.float32) * 0.7 + 255.0 * 0.3
@@ -2372,72 +2530,131 @@ class SubwayMap(Screensaver):
                     px = ix + dx
                     if px < 0 or px >= w:
                         continue
-                    # Crisp Manhattan diamond distance matches Vignelli 45 deg aesthetic
                     d = abs(dx) + abs(dy)
                     diff = abs(d - rad)
                     if diff < 0.65:
                         weight = (1.0 - diff / 0.65) * fade
                         buf[py, px] = np.maximum(buf[py, px], col * weight)
 
-    def _draw_location_tag(self, buf: NDArray[np.float32]) -> None:
-        """Quietly fade a minimal 3x5 Vignelli-colored location tag in bottom-left, then vanish."""
-        label = self._current_vista.label
-        if not label:
-            return
-        age = self._sim_time - self._label_start_t
-        if age < 0.0 or age > 4.4:
-            return
-
-        # Smooth fade in (0.4s) -> hold (3.3s) -> fade out (0.7s)
-        if age < 0.4:
-            alpha = age / 0.4
-        elif age < 3.7:
-            alpha = 1.0
-        else:
-            alpha = max(0.0, 1.0 - (age - 3.7) / 0.7)
-
-        if alpha <= 0.02:
-            return
-
+    def _draw_mta_bullet(
+        self,
+        buf: NDArray[np.float32],
+        route: str,
+        x0: int,
+        y0: int,
+        alpha: float,
+    ) -> None:
+        """Draw a crisp 7x7 circular filled official MTA subway line bullet."""
         w, h = self._width, self._height
+        if route not in ROUTE_COLORS or alpha <= 0.02:
+            return
+        fill_col = np.array(ROUTE_COLORS[route], dtype=np.float32)
+        # Authentic MTA medium-slate fill for L / S bullets so white glyph pops crisply
+        if route in ('L', 'FS', 'GS'):
+            fill_col = np.array([112.0, 116.0, 124.0], dtype=np.float32)
+        glyph_col = (
+            np.array([10.0, 10.0, 12.0], dtype=np.float32)
+            if route in DARK_TEXT_ROUTES
+            else np.array([250.0, 250.0, 252.0], dtype=np.float32)
+        )
+        # 7x7 clipped-corner circle mask
+        for dy in range(7):
+            py = y0 + dy
+            if py < 0 or py >= h:
+                continue
+            for dx in range(7):
+                if (dx in (0, 6)) and (dy in (0, 6)):
+                    continue
+                px = x0 + dx
+                if 0 <= px < w:
+                    buf[py, px] = buf[py, px] * (1.0 - alpha) + fill_col * alpha
+
+        glyph = 'S' if route in ('FS', 'GS') else route[0]
+        pattern = FONT_3X5.get(glyph.upper())
+        if pattern is not None:
+            for dy, row in enumerate(pattern):
+                py = y0 + 1 + dy
+                if py < 0 or py >= h:
+                    continue
+                for dx, bit in enumerate(row):
+                    if bit:
+                        px = x0 + 2 + dx
+                        if 0 <= px < w:
+                            buf[py, px] = buf[py, px] * (1.0 - alpha) + glyph_col * alpha
+
+    def _draw_location_tag(self, buf: NDArray[np.float32]) -> None:
+        """Draw circular MTA bullet (when riding/arriving) + quiet fading stop/vista label."""
+        w, h = self._width, self._height
+        vista = self._current_vista
+        has_bullet = bool(vista.accent_route and vista.accent_route in ROUTE_COLORS)
+
+        if vista.follow_train:
+            # In 3P Follow-Cam: keep the circular MTA bullet steadily visible in bottom-left!
+            lock_age = self._sim_time - self._follow_lock_t
+            bullet_alpha = min(1.0, max(0.0, lock_age / 0.45))
+            label = self._follow_stop_label or vista.label
+            label_age = self._sim_time - self._label_start_t
+            if label and 0.0 <= label_age <= 5.0:
+                if label_age < 0.35:
+                    text_alpha = label_age / 0.35
+                elif label_age < 4.2:
+                    text_alpha = 1.0
+                else:
+                    text_alpha = max(0.0, 1.0 - (label_age - 4.2) / 0.8)
+            else:
+                text_alpha = 0.0
+        else:
+            label = vista.label
+            age = self._sim_time - self._label_start_t
+            if age < 0.0 or age > 4.4:
+                return
+            if age < 0.4:
+                fade = age / 0.4
+            elif age < 3.7:
+                fade = 1.0
+            else:
+                fade = max(0.0, 1.0 - (age - 3.7) / 0.7)
+            bullet_alpha = fade if has_bullet else 0.0
+            text_alpha = fade if label else 0.0
+
+        if bullet_alpha <= 0.02 and text_alpha <= 0.02:
+            return
+
+        # 1) Draw iconic 7x7 circular MTA bullet at bottom-left when riding or arriving
+        if has_bullet and bullet_alpha > 0.02:
+            bx0 = 1
+            by0 = h - 8
+            if by0 >= 0:
+                # Subtle 1px dark rim behind bullet for crisp separation over busy junctions
+                buf[max(0, by0 - 1) : min(h, by0 + 8), max(0, bx0 - 1) : min(w, bx0 + 8)] *= (
+                    1.0 - 0.55 * bullet_alpha
+                )
+                self._draw_mta_bullet(buf, vista.accent_route, bx0, by0, bullet_alpha)
+
+        # 2) Draw quiet silver-white station or vista label right beside the bullet (or at x=2)
+        if not label or text_alpha <= 0.02:
+            return
+
+        x0 = 10 if has_bullet else 2
+        y0 = h - 7
+        if y0 < 1 or x0 >= w - 4:
+            return
+
         upper = label.upper()
-        # Trim neatly if a station name ever exceeds width
-        max_chars = max(1, (w - 4) // 4)
+        max_chars = max(1, (w - x0 - 1) // 4)
         if len(upper) > max_chars:
             upper = upper[:max_chars].rstrip()
         text_w = len(upper) * 4 - 1
-        x0 = 2
-        y0 = h - 7
-        if y0 < 1:
-            return
 
-        # Delicate dark glass scrim behind tag for crisp legibility without blocking map
         scrim_x0 = max(0, x0 - 1)
         scrim_y0 = max(0, y0 - 1)
         scrim_x1 = min(w, x0 + text_w + 1)
         scrim_y1 = min(h, y0 + 6)
-        buf[scrim_y0:scrim_y1, scrim_x0:scrim_x1] *= (1.0 - 0.72 * alpha)
+        buf[scrim_y0:scrim_y1, scrim_x0:scrim_x1] *= (1.0 - 0.72 * text_alpha)
 
-        base_col = np.array([150.0, 154.0, 164.0], dtype=np.float32)
-        c1: NDArray[np.float32] | None = None
-        if self._current_vista.accent_route in ROUTE_COLORS:
-            c1 = np.array(ROUTE_COLORS[self._current_vista.accent_route], dtype=np.float32)
-            # Lift dark blues/greens slightly so single-character line bullets stay crisp
-            c1 = c1 * 0.85 + 255.0 * 0.15
-        c2: NDArray[np.float32] | None = None
-        if self._current_vista.accent_route2 in ROUTE_COLORS:
-            c2 = np.array(ROUTE_COLORS[self._current_vista.accent_route2], dtype=np.float32)
-            c2 = c2 * 0.85 + 255.0 * 0.15
-
+        text_col = np.array([172.0, 176.0, 186.0], dtype=np.float32)
         cursor = x0
-        last_idx = len(upper) - 1
-        for idx, ch in enumerate(upper):
-            if idx == 0 and c1 is not None:
-                char_col = c1
-            elif idx == last_idx and c2 is not None:
-                char_col = c2
-            else:
-                char_col = base_col
+        for ch in upper:
             pattern = FONT_3X5.get(ch)
             if pattern is not None:
                 for dy, row in enumerate(pattern):
@@ -2448,7 +2665,7 @@ class SubwayMap(Screensaver):
                         if bit:
                             px = cursor + dx
                             if 0 <= px < w:
-                                buf[py, px] = buf[py, px] * (1.0 - alpha) + char_col * alpha
+                                buf[py, px] = buf[py, px] * (1.0 - text_alpha) + text_col * text_alpha
             cursor += 4
 
     # ------------------------------------------------------------------
