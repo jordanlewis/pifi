@@ -184,6 +184,18 @@
                 "tick_sleep": 0.033,
             },
 
+            "ant_farm": {
+
+                // Optional, integer, default: 24. Number of active ants in the colony.
+                "num_ants": 24,
+
+                // Optional, float, default: 1.0. Multiplier for how fast digger ants excavate tunnels.
+                "dig_speed": 1.0,
+
+                // Optional, float, default: 0.04. How long to sleep between ticks, in seconds.
+                "tick_sleep": 0.04,
+            },
+
             "aurora": {
     
                 // Optional, integer, default: 4. Number of aurora curtains.

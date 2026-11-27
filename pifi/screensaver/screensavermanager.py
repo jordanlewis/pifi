@@ -30,6 +30,7 @@ from pifi.screensaver.noisegradient import NoiseGradient
 from pifi.screensaver.nighttrain import NightTrain
 from pifi.screensaver.turkeycrossing import TurkeyCrossing
 from pifi.screensaver.airship import Airship
+from pifi.screensaver.antfarm import AntFarm
 from pifi.screensaver.bonsai import Bonsai
 from pifi.screensaver.deepdive import DeepDive
 from pifi.screensaver.microrogue import MicroRogue
@@ -120,6 +121,7 @@ class ScreensaverManager:
         Stargazer,
         TurkeyCrossing,
         Airship,
+        AntFarm,
         Bonsai,
         DeepDive,
         MicroRogue,
