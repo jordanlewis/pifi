@@ -39,6 +39,7 @@ from pifi.screensaver.reeltoreel import ReelToReel
 from pifi.screensaver.roadtrip import RoadTrip
 from pifi.screensaver.sandworld import SandWorld
 from pifi.screensaver.seismograph import Seismograph
+from pifi.screensaver.subwaymap import SubwayMap
 from pifi.screensaver.surfbreak import SurfBreak
 from pifi.screensaver.tinycity import TinyCity
 from pifi.screensaver.domainwarp import DomainWarp
@@ -136,6 +137,7 @@ class ScreensaverManager:
         RoadTrip,
         SandWorld,
         Seismograph,
+        SubwayMap,
         SurfBreak,
         TinyCity,
         NycSubway,

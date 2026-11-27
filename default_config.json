@@ -873,6 +873,28 @@
                 "tick_sleep": 0.03,
             },
 
+            "subway_map": {
+
+                // Optional, boolean, default: true. Fetch live MTA GTFS-realtime train feeds.
+                // Falls back to realistic NYC subway simulation offline.
+                "live_data": true,
+
+                // Optional, integer, default: 30. Seconds between MTA GTFS-RT feed refreshes.
+                "update_interval": 30,
+
+                // Optional, float, default: 12.0. Seconds to dwell on each camera vista before panning.
+                "dwell_duration": 12.0,
+
+                // Optional, boolean, default: true. Show brief minimal corner label after camera settles.
+                "show_labels": true,
+
+                // Optional, boolean, default: false. Set true to stay locked on Prospect Heights home view.
+                "home_only": false,
+
+                // Optional, float, default: 0.033. How long to sleep between ticks, in seconds.
+                "tick_sleep": 0.033,
+            },
+
             "surf_break": {
 
                 // Optional, string, default: "44065". NOAA NDBC buoy ID for live swell & wind.
