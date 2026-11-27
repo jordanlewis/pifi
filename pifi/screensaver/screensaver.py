@@ -143,9 +143,14 @@ class Screensaver(ABC):
 
         try:
             while not self._is_past_timeout():
+                tick_start = time.monotonic()
                 if self._tick() is False:
                     break
-                time.sleep(self.get_tick_sleep())
+                tick_sleep = self.get_tick_sleep()
+                if tick_sleep > 0:
+                    remaining = tick_sleep - (time.monotonic() - tick_start)
+                    if remaining > 0:
+                        time.sleep(remaining)
                 self.__last_tick += 1
         except BaseException:
             self.teardown()
