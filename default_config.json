@@ -695,6 +695,23 @@
 
             "purkinje": {},
 
+            "reel_to_reel": {
+
+                // Optional, string, default: null. Name of Sonos speaker to sync with.
+                // If null, auto-discovers the active playing speaker.
+                "speaker_name": null,
+
+                // Optional, float, default: 1.0. How often to poll Sonos playback state (seconds).
+                "update_interval": 1.0,
+
+                // Optional, boolean, default: true. Whether to connect to Sonos on the LAN.
+                // Falls back cleanly to standalone hi-fi tape deck mode if no Sonos is found.
+                "sonos_enabled": true,
+
+                // Optional, float, default: 0.033. How long to sleep between ticks, in seconds.
+                "tick_sleep": 0.033,
+            },
+
             "road_trip": {
 
                 // Optional, float, default: 1.0. Multiplier for how fast the vehicle drives.

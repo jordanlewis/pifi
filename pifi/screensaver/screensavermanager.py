@@ -34,6 +34,7 @@ from pifi.screensaver.antfarm import AntFarm
 from pifi.screensaver.bonsai import Bonsai
 from pifi.screensaver.deepdive import DeepDive
 from pifi.screensaver.microrogue import MicroRogue
+from pifi.screensaver.reeltoreel import ReelToReel
 from pifi.screensaver.roadtrip import RoadTrip
 from pifi.screensaver.sandworld import SandWorld
 from pifi.screensaver.tinycity import TinyCity
@@ -127,6 +128,7 @@ class ScreensaverManager:
         Bonsai,
         DeepDive,
         MicroRogue,
+        ReelToReel,
         RoadTrip,
         SandWorld,
         TinyCity,
