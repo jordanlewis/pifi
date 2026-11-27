@@ -1,11 +1,11 @@
 """
-Minimalist Multi-Trace Helicorder Seismograph screensaver.
+Minimalist Museum Pendulum-Arm Seismograph screensaver.
 
-A razor-sharp geophysical helicorder monitor designed natively for 64x32 RGB
-LED matrices (and scaling cleanly down to 32x16), driven by live USGS global
-earthquake GeoJSON feeds with realistic three-phase waveform synthesis
-(P-wave onset, S-wave mainshock, and exponential coda tail) and clean
-corner telemetry badges.
+A Dieter Rams / Braun-inspired glass-vitrine pendulum seismograph designed
+natively for 64x32 RGB LED matrices (and scaling cleanly to 32x16), driven by
+live USGS global earthquake GeoJSON feeds with realistic three-phase seismic
+waveforms (P-wave onset, S-wave mainshock, exponential coda) feeding a real
+2nd-order damped spring-mass mechanical stylus arm.
 """
 
 from __future__ import annotations
@@ -14,10 +14,8 @@ from collections import deque
 from dataclasses import dataclass
 import math
 import random
-import re
 import threading
 from typing import Any, TypeVar
-import unicodedata
 
 import numpy as np
 from numpy.typing import NDArray
@@ -25,7 +23,6 @@ import requests
 
 from pifi.config import Config
 from pifi.screensaver.screensaver import Screensaver
-from pifi.screensaver.textutils import FONT_3X5
 
 _T = TypeVar('_T')
 
@@ -34,334 +31,34 @@ DEFAULT_UPDATE_INTERVAL = 300.0
 DEFAULT_THEME = 'amber_drum'
 DEFAULT_SCROLL_SPEED = 1.0
 DEFAULT_TICK_SLEEP = 0.033
-BASE_SCROLL_COLS_PER_SEC = 7.5
+BASE_SCROLL_COLS_PER_SEC = 9.5
 FETCH_TIMEOUT_SEC = 6.0
 
-# Exact region/state/country suffix lookup -> ultra-short uppercase label (<= 5 chars)
-_EXACT_REGION_MAP: dict[str, str] = {
-    # US States & Territories (full names + 2-letter codes)
-    'alabama': 'AL', 'al': 'AL',
-    'alaska': 'AK', 'ak': 'AK',
-    'arizona': 'AZ', 'az': 'AZ',
-    'arkansas': 'AR', 'ar': 'AR',
-    'california': 'CA', 'ca': 'CA',
-    'colorado': 'CO', 'co': 'CO',
-    'connecticut': 'CT', 'ct': 'CT',
-    'delaware': 'DE', 'de': 'DE',
-    'district of columbia': 'DC', 'dc': 'DC',
-    'florida': 'FL', 'fl': 'FL',
-    'georgia': 'GA', 'ga': 'GA',
-    'hawaii': 'HI', 'hi': 'HI',
-    'idaho': 'ID', 'id': 'ID',
-    'illinois': 'IL', 'il': 'IL',
-    'indiana': 'IN', 'in': 'IN',
-    'iowa': 'IA', 'ia': 'IA',
-    'kansas': 'KS', 'ks': 'KS',
-    'kentucky': 'KY', 'ky': 'KY',
-    'louisiana': 'LA', 'la': 'LA',
-    'maine': 'ME', 'me': 'ME',
-    'maryland': 'MD', 'md': 'MD',
-    'massachusetts': 'MA', 'ma': 'MA',
-    'michigan': 'MI', 'mi': 'MI',
-    'minnesota': 'MN', 'mn': 'MN',
-    'mississippi': 'MS', 'ms': 'MS',
-    'missouri': 'MO', 'mo': 'MO',
-    'montana': 'MT', 'mt': 'MT',
-    'nebraska': 'NE', 'ne': 'NE',
-    'nevada': 'NV', 'nv': 'NV',
-    'new hampshire': 'NH', 'nh': 'NH',
-    'new jersey': 'NJ', 'nj': 'NJ',
-    'new mexico': 'NM', 'nm': 'NM',
-    'new york': 'NY', 'ny': 'NY',
-    'north carolina': 'NC', 'nc': 'NC',
-    'north dakota': 'ND', 'nd': 'ND',
-    'ohio': 'OH', 'oh': 'OH',
-    'oklahoma': 'OK', 'ok': 'OK',
-    'oregon': 'OR', 'or': 'OR',
-    'pennsylvania': 'PA', 'pa': 'PA',
-    'rhode island': 'RI', 'ri': 'RI',
-    'south carolina': 'SC', 'sc': 'SC',
-    'south dakota': 'SD', 'sd': 'SD',
-    'tennessee': 'TN', 'tn': 'TN',
-    'texas': 'TX', 'tx': 'TX',
-    'utah': 'UT', 'ut': 'UT',
-    'vermont': 'VT', 'vt': 'VT',
-    'virginia': 'VA', 'va': 'VA',
-    'washington': 'WA', 'wa': 'WA',
-    'west virginia': 'WV', 'wv': 'WV',
-    'wisconsin': 'WI', 'wi': 'WI',
-    'wyoming': 'WY', 'wy': 'WY',
-    'puerto rico': 'PR', 'pr': 'PR',
-    'u.s. virgin islands': 'USVI', 'virgin islands': 'USVI', 'vi': 'USVI',
-    'guam': 'GUAM', 'gu': 'GUAM',
-    'northern mariana islands': 'NMI', 'mp': 'NMI',
-    'american samoa': 'SAMOA', 'as': 'SAMOA',
-    # Active global seismic countries & territories
-    'japan': 'JAPAN',
-    'chile': 'CHILE',
-    'mexico': 'MEX', 'mx': 'MEX',
-    'indonesia': 'IDN',
-    'peru': 'PERU',
-    'tonga': 'TONGA',
-    'fiji': 'FIJI',
-    'philippines': 'PH',
-    'iceland': 'ISL',
-    'new zealand': 'NZ', 'nz': 'NZ',
-    'kermadec islands': 'NZ',
-    'papua new guinea': 'PNG', 'png': 'PNG',
-    'taiwan': 'TWN',
-    'russia': 'RUS',
-    'china': 'CHN',
-    'turkey': 'TUR', 'turkiye': 'TUR',
-    'greece': 'GRC',
-    'italy': 'ITALY',
-    'iran': 'IRAN',
-    'india': 'INDIA',
-    'nepal': 'NEPAL',
-    'pakistan': 'PAK',
-    'afghanistan': 'AFG',
-    'tajikistan': 'TJK',
-    'kyrgyzstan': 'KGZ',
-    'kazakhstan': 'KAZ',
-    'uzbekistan': 'UZB',
-    'myanmar': 'MMR', 'burma': 'MMR',
-    'solomon islands': 'SLB',
-    'vanuatu': 'VUT',
-    'samoa': 'SAMOA',
-    'new caledonia': 'NCL',
-    'australia': 'AUS',
-    'canada': 'CAN',
-    'colombia': 'COL',
-    'ecuador': 'ECU',
-    'argentina': 'ARG',
-    'bolivia': 'BOL',
-    'venezuela': 'VEN',
-    'guatemala': 'GUA',
-    'el salvador': 'SLV',
-    'nicaragua': 'NIC',
-    'costa rica': 'CR',
-    'panama': 'PAN',
-    'honduras': 'HND',
-    'dominican republic': 'DR',
-    'haiti': 'HAITI',
-    'cuba': 'CUBA',
-    'jamaica': 'JAM',
-    'spain': 'SPAIN',
-    'portugal': 'PRT',
-    'morocco': 'MAR',
-    'algeria': 'DZA',
-    'south korea': 'KOR',
-    'north korea': 'PRK',
-    'timor leste': 'TLS', 'east timor': 'TLS',
-    'ethiopia': 'ETH',
-    'kenya': 'KEN',
-    'tanzania': 'TZA',
-    'south africa': 'ZAF',
-    'romania': 'ROU',
-    'croatia': 'HRV',
-    'albania': 'ALB',
-    'cyprus': 'CYP',
-    'azores': 'AZOR',
-}
+# 2nd-order damped spring-mass pendulum constants (underdamped mechanical stylus)
+_PENDULUM_OMEGA_N = 28.0  # rad/s (~4.46 Hz natural frequency)
+_PENDULUM_ZETA = 0.34     # underdamped ratio -> crisp P-wave overshoot & natural ring-down
+_PENDULUM_SUBSTEPS = 6
 
-# Ordered substring match rules (more specific geographic names first)
-_KEYWORD_REGION_RULES: tuple[tuple[str, str], ...] = (
-    ('baja california', 'MEX'),
-    ('puerto rico', 'PR'),
-    ('new zealand', 'NZ'),
-    ('kermadec', 'NZ'),
-    ('papua new guinea', 'PNG'),
-    ('new britain', 'PNG'),
-    ('new ireland', 'PNG'),
-    ('bougainville', 'PNG'),
-    ('dominican republic', 'DR'),
-    ('el salvador', 'SLV'),
-    ('costa rica', 'CR'),
-    ('south sandwich', 'SATL'),
-    ('new caledonia', 'NCL'),
-    ('loyalty islands', 'NCL'),
-    ('solomon islands', 'SLB'),
-    ('mariana', 'GUAM'),
-    ('aleutian', 'AK'),
-    ('andreanof', 'AK'),
-    ('fox islands', 'AK'),
-    ('rat islands', 'AK'),
-    ('kodiak', 'AK'),
-    ('alaska', 'AK'),
-    ('california', 'CA'),
-    ('hawaii', 'HI'),
-    ('honshu', 'JAPAN'),
-    ('hokkaido', 'JAPAN'),
-    ('kyushu', 'JAPAN'),
-    ('shikoku', 'JAPAN'),
-    ('ryukyu', 'JAPAN'),
-    ('izu islands', 'JAPAN'),
-    ('bonin islands', 'JAPAN'),
-    ('volcano islands', 'JAPAN'),
-    ('japan', 'JAPAN'),
-    ('chile', 'CHILE'),
-    ('fiji', 'FIJI'),
-    ('tonga', 'TONGA'),
-    ('samoa', 'SAMOA'),
-    ('vanuatu', 'VUT'),
-    ('mexico', 'MEX'),
-    ('indonesia', 'IDN'),
-    ('banda sea', 'IDN'),
-    ('molucca', 'IDN'),
-    ('halmahera', 'IDN'),
-    ('sulawesi', 'IDN'),
-    ('sumatra', 'IDN'),
-    ('seram', 'IDN'),
-    ('flores', 'IDN'),
-    ('sumbawa', 'IDN'),
-    ('java', 'IDN'),
-    ('timor', 'IDN'),
-    ('peru', 'PERU'),
-    ('philippines', 'PH'),
-    ('mindanao', 'PH'),
-    ('luzon', 'PH'),
-    ('iceland', 'ISL'),
-    ('reykjanes', 'ISL'),
-    ('taiwan', 'TWN'),
-    ('kuril', 'RUS'),
-    ('kamchatka', 'RUS'),
-    ('sakhalin', 'RUS'),
-    ('russia', 'RUS'),
-    ('turkey', 'TUR'),
-    ('turkiye', 'TUR'),
-    ('greece', 'GRC'),
-    ('crete', 'GRC'),
-    ('dodecanese', 'GRC'),
-    ('italy', 'ITALY'),
-    ('sicily', 'ITALY'),
-    ('iran', 'IRAN'),
-    ('china', 'CHN'),
-    ('xizang', 'CHN'),
-    ('xinjiang', 'CHN'),
-    ('sichuan', 'CHN'),
-    ('yunnan', 'CHN'),
-    ('afghanistan', 'AFG'),
-    ('hindu kush', 'AFG'),
-    ('pakistan', 'PAK'),
-    ('india', 'INDIA'),
-    ('andaman', 'INDIA'),
-    ('nicobar', 'INDIA'),
-    ('nepal', 'NEPAL'),
-    ('myanmar', 'MMR'),
-    ('ecuador', 'ECU'),
-    ('galapagos', 'ECU'),
-    ('colombia', 'COL'),
-    ('argentina', 'ARG'),
-    ('bolivia', 'BOL'),
-    ('guatemala', 'GUA'),
-    ('nicaragua', 'NIC'),
-    ('panama', 'PAN'),
-    ('honduras', 'HND'),
-    ('venezuela', 'VEN'),
-    ('haiti', 'HAITI'),
-    ('cuba', 'CUBA'),
-    ('jamaica', 'JAM'),
-    ('canada', 'CAN'),
-    ('macquarie', 'AUS'),
-    ('australia', 'AUS'),
-    ('scotia', 'SCOT'),
-    ('mid-atlantic', 'ATL'),
-    ('atlantic', 'ATL'),
-    ('mid-indian', 'IND'),
-    ('carlsberg', 'IND'),
-    ('indian ridge', 'IND'),
-    ('indian ocean', 'IND'),
-    ('east pacific', 'PAC'),
-    ('pacific-antarctic', 'PAC'),
-    ('pacific', 'PAC'),
+# Representative global seismic zones for offline synthetic events: (place, mag_bias, deep_prob)
+_SYNTH_ZONES: tuple[tuple[str, float, float], ...] = (
+    ('42 km ESE of Kushiro, Japan', 0.45, 0.35),
+    ('12 km W of Ridgecrest, CA', -0.25, 0.05),
+    ('88 km S of Sand Point, Alaska', 0.35, 0.25),
+    ('Offshore Bio-Bio, Chile', 0.55, 0.35),
+    ('Kermadec Islands', 0.40, 0.45),
+    ('South of Fiji Islands', 0.35, 0.65),
+    ('95 km ENE of Neiafu, Tonga', 0.45, 0.55),
+    ('120 km W of Tobelo, Indonesia', 0.40, 0.40),
+    ('15 km S of Guanica, Puerto Rico', -0.20, 0.15),
+    ('10 km SW of Volcano, Hawaii', -0.30, 0.10),
+    ('45 km SSW of Oaxaca, Mexico', 0.25, 0.25),
+    ('30 km S of Lima, Peru', 0.30, 0.35),
+    ('50 km E of Hinatuan, Philippines', 0.35, 0.35),
+    ('5 km N of Grindavik, Iceland', -0.20, 0.05),
+    ('24 km E of Hualien, Taiwan', 0.30, 0.25),
+    ('38 km NE of Rabaul, Papua New Guinea', 0.35, 0.35),
+    ('64 km WSW of Port-Vila, Vanuatu', 0.30, 0.40),
 )
-
-_NOISE_WORDS: frozenset[str] = frozenset({
-    'region', 'offshore', 'near', 'the', 'coast', 'north', 'south', 'east', 'west',
-    'central', 'northern', 'southern', 'eastern', 'western', 'islands', 'island',
-    'sea', 'ridge', 'trench', 'rise', 'basin', 'of', 'km', 'and', 'area', 'border',
-    'earthquake',
-})
-
-# Realistic global seismic zones for offline synthetic events: (place, region, mag_bias, deep_prob)
-_SYNTH_ZONES: tuple[tuple[str, str, float, float], ...] = (
-    ('42 km ESE of Kushiro, Japan', 'JAPAN', 0.35, 0.35),
-    ('12 km W of Ridgecrest, CA', 'CA', -0.35, 0.05),
-    ('88 km S of Sand Point, Alaska', 'AK', 0.20, 0.25),
-    ('Offshore Bio-Bio, Chile', 'CHILE', 0.45, 0.35),
-    ('Kermadec Islands', 'NZ', 0.30, 0.45),
-    ('South of Fiji Islands', 'FIJI', 0.30, 0.65),
-    ('95 km ENE of Neiafu, Tonga', 'TONGA', 0.35, 0.55),
-    ('120 km W of Tobelo, Indonesia', 'IDN', 0.30, 0.40),
-    ('15 km S of Guanica, Puerto Rico', 'PR', -0.25, 0.15),
-    ('10 km SW of Volcano, Hawaii', 'HI', -0.35, 0.10),
-    ('45 km SSW of Oaxaca, Mexico', 'MEX', 0.15, 0.25),
-    ('30 km S of Lima, Peru', 'PERU', 0.20, 0.35),
-    ('50 km E of Hinatuan, Philippines', 'PH', 0.25, 0.35),
-    ('5 km N of Grindavik, Iceland', 'ISL', -0.25, 0.05),
-    ('24 km E of Hualien, Taiwan', 'TWN', 0.20, 0.25),
-    ('38 km NE of Rabaul, Papua New Guinea', 'PNG', 0.25, 0.35),
-    ('64 km WSW of Port-Vila, Vanuatu', 'VUT', 0.20, 0.40),
-    ('18 km NW of Tonopah, NV', 'NV', -0.35, 0.05),
-)
-
-
-def _strip_accents(text: str) -> str:
-    nfkd = unicodedata.normalize('NFKD', text)
-    return ''.join(ch for ch in nfkd if unicodedata.category(ch) != 'Mn')
-
-
-def extract_region_label(place: str | None) -> str:
-    """Convert a USGS ``properties.place`` string to a compact uppercase label (<= 5 chars).
-
-    Examples:
-      - ``"42 km ESE of Kushiro, Japan"`` -> ``"JAPAN"``
-      - ``"12 km W of Ridgecrest, CA"`` -> ``"CA"``
-      - ``"88 km S of Sand Point, Alaska"`` -> ``"AK"``
-      - ``"Offshore Bio-Bio, Chile"`` -> ``"CHILE"``
-      - ``"Kermadec Islands"`` -> ``"NZ"``
-      - ``"South of Fiji Islands"`` -> ``"FIJI"``
-    """
-    if not place:
-        return ''
-
-    cleaned = ' '.join(_strip_accents(place).strip().split())
-    if not cleaned:
-        return ''
-
-    lower_full = cleaned.lower()
-
-    # Check exact comma-delimited suffix first so "Ontario, CA" resolves to "CA", not Canada.
-    suffix = ''
-    if ',' in cleaned:
-        suffix = cleaned.rsplit(',', 1)[1].strip()
-        suffix_lower = suffix.lower()
-        if suffix_lower in _EXACT_REGION_MAP:
-            return _EXACT_REGION_MAP[suffix_lower]
-        for keyword, label in _KEYWORD_REGION_RULES:
-            if keyword in suffix_lower:
-                return label
-
-    # Check full string against exact map and ordered geographic keywords.
-    if lower_full in _EXACT_REGION_MAP:
-        return _EXACT_REGION_MAP[lower_full]
-    for keyword, label in _KEYWORD_REGION_RULES:
-        if keyword in lower_full:
-            return label
-
-    # Clean fallback: take trailing segment, drop noise words, emit <= 5 ASCII letters.
-    tail = suffix if suffix else cleaned
-    of_match = re.search(r'\bof\s+(.+)$', tail, flags=re.IGNORECASE)
-    if of_match:
-        tail = of_match.group(1)
-
-    tokens = re.findall(r'[A-Za-z]+', tail)
-    for tok in tokens:
-        if tok.lower() not in _NOISE_WORDS:
-            return tok.upper()[:5]
-    if tokens:
-        return tokens[0].upper()[:5]
-    return ''
 
 
 @dataclass(frozen=True)
@@ -378,7 +75,7 @@ class SeismicEvent:
 
 @dataclass
 class _ActiveQuake:
-    """State for an earthquake waveform currently being traced."""
+    """State for an earthquake waveform currently driving the pendulum arm."""
 
     event: SeismicEvent
     start_time: float
@@ -387,6 +84,7 @@ class _ActiveQuake:
     coda_dur: float
     peak_amp: float
     peak_energy: float
+    polarity: float
     f_p: float
     f_s: float
     f_c1: float
@@ -407,53 +105,62 @@ class _ActiveQuake:
 
 @dataclass(frozen=True)
 class _ThemeSpec:
-    """Minimalist color specification for the multi-trace helicorder."""
+    """Minimalist Braun / archival color specification."""
 
     is_light: bool
     bg: tuple[float, float, float]
+    axis_color: tuple[float, float, float]
     tick_color: tuple[float, float, float]
     trace_calm: tuple[float, float, float]
     trace_mod: tuple[float, float, float]
     trace_peak: tuple[float, float, float]
-    cursor_calm: tuple[float, float, float]
-    cursor_hot: tuple[float, float, float]
-    cursor_glow: tuple[float, float, float]
-    badge_label: tuple[float, float, float]
-    badge_mag_low: tuple[float, float, float]
-    badge_mag_mid: tuple[float, float, float]
-    badge_mag_high: tuple[float, float, float]
+    arm_base: tuple[float, float, float]
+    arm_tip: tuple[float, float, float]
+    tail_base: tuple[float, float, float]
+    tail_tip: tuple[float, float, float]
+    pivot_ring: tuple[float, float, float]
+    pivot_pin: tuple[float, float, float]
+    nib_calm: tuple[float, float, float]
+    nib_hot: tuple[float, float, float]
+    nib_glow: tuple[float, float, float]
 
 
 _OBSIDIAN_THEME = _ThemeSpec(
     is_light=False,
     bg=(0.0, 0.0, 0.0),
-    tick_color=(26.0, 26.0, 30.0),
-    trace_calm=(195.0, 194.0, 188.0),
-    trace_mod=(255.0, 148.0, 38.0),
-    trace_peak=(255.0, 52.0, 38.0),
-    cursor_calm=(255.0, 246.0, 212.0),
-    cursor_hot=(255.0, 255.0, 245.0),
-    cursor_glow=(255.0, 174.0, 68.0),
-    badge_label=(215.0, 212.0, 205.0),
-    badge_mag_low=(255.0, 168.0, 52.0),
-    badge_mag_mid=(255.0, 134.0, 36.0),
-    badge_mag_high=(255.0, 62.0, 44.0),
+    axis_color=(13.0, 13.0, 15.0),
+    tick_color=(22.0, 22.0, 26.0),
+    trace_calm=(216.0, 208.0, 194.0),
+    trace_mod=(255.0, 142.0, 36.0),
+    trace_peak=(255.0, 52.0, 36.0),
+    arm_base=(172.0, 178.0, 186.0),
+    arm_tip=(222.0, 226.0, 232.0),
+    tail_base=(150.0, 156.0, 164.0),
+    tail_tip=(186.0, 191.0, 198.0),
+    pivot_ring=(212.0, 215.0, 220.0),
+    pivot_pin=(14.0, 14.0, 18.0),
+    nib_calm=(255.0, 238.0, 182.0),
+    nib_hot=(255.0, 186.0, 96.0),
+    nib_glow=(255.0, 114.0, 32.0),
 )
 
 _PAPER_THEME = _ThemeSpec(
     is_light=True,
-    bg=(224.0, 218.0, 202.0),
+    bg=(226.0, 220.0, 206.0),
+    axis_color=(208.0, 202.0, 188.0),
     tick_color=(178.0, 172.0, 158.0),
     trace_calm=(38.0, 38.0, 42.0),
-    trace_mod=(206.0, 88.0, 22.0),
-    trace_peak=(216.0, 32.0, 30.0),
-    cursor_calm=(206.0, 42.0, 32.0),
-    cursor_hot=(238.0, 28.0, 24.0),
-    cursor_glow=(216.0, 96.0, 56.0),
-    badge_label=(44.0, 42.0, 38.0),
-    badge_mag_low=(184.0, 94.0, 18.0),
-    badge_mag_mid=(204.0, 74.0, 18.0),
-    badge_mag_high=(210.0, 28.0, 28.0),
+    trace_mod=(208.0, 86.0, 20.0),
+    trace_peak=(214.0, 34.0, 30.0),
+    arm_base=(72.0, 71.0, 68.0),
+    arm_tip=(34.0, 34.0, 36.0),
+    tail_base=(96.0, 94.0, 90.0),
+    tail_tip=(68.0, 66.0, 64.0),
+    pivot_ring=(52.0, 51.0, 48.0),
+    pivot_pin=(196.0, 190.0, 178.0),
+    nib_calm=(206.0, 42.0, 32.0),
+    nib_hot=(242.0, 74.0, 24.0),
+    nib_glow=(218.0, 94.0, 52.0),
 )
 
 _THEMES: dict[str, _ThemeSpec] = {
@@ -467,10 +174,9 @@ def parse_usgs_geojson(payload: Any, max_events: int = 60) -> list[SeismicEvent]
     """Parse a USGS GeoJSON FeatureCollection into a newest/largest interleaved queue.
 
     Extracts ``properties.mag`` (float), ``properties.time`` (ms epoch),
-    ``properties.place`` (raw location + short uppercase region label), and
-    ``geometry.coordinates[2]`` (depth km), ignoring malformed or non-positive
-    magnitude entries. Returns a deduplicated list interleaving the largest
-    and most recent earthquakes for visual variety and immediacy.
+    ``properties.place`` (raw location), and ``geometry.coordinates[2]`` (depth km),
+    ignoring malformed or non-positive magnitude entries. Returns a deduplicated list
+    interleaving the largest and most recent earthquakes for dynamic variety.
     """
     if not isinstance(payload, dict):
         return []
@@ -503,7 +209,6 @@ def parse_usgs_geojson(payload: Any, max_events: int = 60) -> list[SeismicEvent]
 
         raw_place = props.get('place')
         place_str = raw_place.strip() if isinstance(raw_place, str) else ''
-        region_str = extract_region_label(place_str)
 
         depth_km = 10.0
         if isinstance(geom, dict):
@@ -528,7 +233,6 @@ def parse_usgs_geojson(payload: Any, max_events: int = 60) -> list[SeismicEvent]
                 time_ms=time_ms,
                 depth_km=depth_km,
                 place=place_str,
-                region=region_str,
             )
         )
 
@@ -567,28 +271,8 @@ def parse_usgs_geojson(payload: Any, max_events: int = 60) -> list[SeismicEvent]
     return mixed
 
 
-def _measure_compact_text(text: str) -> int:
-    """Measure pixel width of a string rendered with compact 3x5 glyph advances."""
-    if not text:
-        return 0
-    width = 0
-    for ch in text:
-        if ch == '.':
-            width += 2
-        elif ch == ' ':
-            width += 2
-        elif ch.upper() in FONT_3X5:
-            width += 4
-    return max(0, width - 1)
-
-
-def _smoothstep(u: float) -> float:
-    u_clamped = max(0.0, min(1.0, u))
-    return u_clamped * u_clamped * (3.0 - 2.0 * u_clamped)
-
-
 class Seismograph(Screensaver):
-    """Minimalist multi-trace helicorder seismograph driven by live USGS earthquake data."""
+    """Minimalist museum pendulum-arm seismograph driven by live USGS earthquake data."""
 
     def __init__(self, led_frame_player: Any = None) -> None:
         super().__init__(led_frame_player)
@@ -608,99 +292,139 @@ class Seismograph(Screensaver):
         raw_sleep = float(self._tick_sleep) if self._tick_sleep else 0.0
         self._dt: float = max(0.01, min(0.1, raw_sleep)) if raw_sleep > 0.0 else DEFAULT_TICK_SLEEP
 
-        # Display geometry: native 64x32 (4 parallel helicorder tracks) and 32x16 (2 tracks)
+        # Display geometry: native 64x32 (and clean proportional scaling for 32x16 / custom sizes)
         w = int(self._width)
         h = int(self._height)
-        self._trace_len: int = max(4, w - 1)  # 63 on 64w (x = 0..62), 31 on 32w (x = 0..30)
-        self._x_head: int = self._trace_len - 1  # Live glowing write-head at x = 62 (or 30)
+        self._is_small: bool = w < 48 or h < 24
+
+        # Vertical equilibrium axis centered cleanly in active rows 0..(h-2) above the bottom
+        # time-tick row (y = h - 1), yielding exact integer row alignment at rest:
+        #   64x32 -> y_mid = 15.0 (swing +-13.0px => y = 2..28, clean margins + y=31 ticks)
+        #   32x16 -> y_mid =  7.0 (swing  +-6.0px => y = 1..13, clean margins + y=15 ticks)
+        self._y_mid: float = float((h - 2) // 2)
+        self._y_axis: int = int(self._y_mid)
+        top_margin = 2.0 if h >= 24 else 1.0
+        bot_margin = 3.0 if h >= 24 else 2.0  # clears bottom tick row y = h - 1
+        self._max_amp: float = max(
+            2.0,
+            min(self._y_mid - top_margin, float(h - 1) - bot_margin - self._y_mid),
+        )
+        self._amp_scale: float = self._max_amp / 13.0
+
+        # Mechanical pendulum-arm layout:
+        #   64x32: x_nib = 43, x_pivot = 60.0 (17px sleek arm + 3.2px counterweight stub -> x=63)
+        #   32x16: x_nib = 20, x_pivot = 28.0 ( 8px sleek arm + 2.6px counterweight stub -> x=31)
+        if w == 64:
+            self._x_nib: int = 43
+            self._x_pivot: float = 60.0
+            self._tail_len: float = 3.2
+        elif w == 32:
+            self._x_nib = 20
+            self._x_pivot = 28.0
+            self._tail_len = 2.6
+        else:
+            tail = max(1.8, min(4.2, w * 0.055))
+            self._tail_len = tail
+            self._x_pivot = float(max(6, min(w - 2, int(round(w - 1 - tail)))))
+            arm_span = max(5, int(round(w * 0.265)))
+            self._x_nib = max(4, int(round(self._x_pivot)) - arm_span)
+
+        self._trace_len: int = self._x_nib + 1  # x = 0 .. x_nib inclusive
         self._tick_spacing: int = 16 if w >= 48 else 8
+        self._fade_cols: int = 11 if w >= 48 else 6
 
-        if h >= 24:
-            self._num_tracks: int = 4
-            if h == 32:
-                self._track_baselines: tuple[int, ...] = (7, 13, 19, 25)
-            else:
-                top_y = max(6, round(h * 0.21))
-                bot_y = min(h - 6, round(h * 0.79))
-                self._track_baselines = tuple(
-                    int(round(v)) for v in np.linspace(top_y, bot_y, 4)
-                )
-            self._track_intensities: tuple[float, ...] = (0.24, 0.42, 0.65, 1.00)
-            self._track_thermal_boost: tuple[float, ...] = (0.34, 0.24, 0.16, 0.0)
-        elif h >= 12:
-            self._num_tracks = 2
-            if h == 16:
-                self._track_baselines = (6, 12)
-            else:
-                top_y = max(5, round(h * 0.36))
-                bot_y = min(h - 4, round(h * 0.74))
-                self._track_baselines = (top_y, bot_y)
-            self._track_intensities = (0.48, 1.00)
-            self._track_thermal_boost = (0.22, 0.0)
+        # Precomputed left-edge tail vignette (smoothly fades only leftmost ~10px on 64x32)
+        fade = np.ones(self._trace_len, dtype=np.float32)
+        n_fade = min(self._fade_cols, self._trace_len)
+        if n_fade > 1:
+            u = np.linspace(0.0, 1.0, n_fade, dtype=np.float32)
+            # Smoothstep from whisper-dim (0.04) at x=0 to full 1.0 at x=n_fade-1
+            fade[:n_fade] = np.float32(0.04) + np.float32(0.96) * (u * u * (np.float32(3.0) - np.float32(2.0) * u))
+        self._fade_x: NDArray[np.float32] = fade
+
+        # Preallocated rendering buffers & coordinate grids
+        self._work: NDArray[np.float32] = np.zeros((h, w, 3), dtype=np.float32)
+        self._frame: NDArray[np.uint8] = np.zeros((h, w, 3), dtype=np.uint8)
+        self._trace_lut: NDArray[np.float32] = np.zeros((256, 3), dtype=np.float32)
+        self._y_col: NDArray[np.int32] = np.arange(h, dtype=np.int32)[:, np.newaxis]
+
+        # Arm sub-grid covers x = max(0, x_nib - 1) .. w - 1 for fast vectorized AA rendering
+        self._arm_x0: int = max(0, self._x_nib - 1)
+        arm_ys, arm_xs = np.mgrid[0:h, self._arm_x0:w].astype(np.float32)
+        self._arm_rx: NDArray[np.float32] = (arm_xs - np.float32(self._x_pivot)).astype(np.float32)
+        self._arm_ry: NDArray[np.float32] = (arm_ys - np.float32(self._y_mid)).astype(np.float32)
+        self._arm_r_piv: NDArray[np.float32] = np.hypot(self._arm_rx, self._arm_ry).astype(np.float32)
+
+        # Precompute static Braun circular pivot bearing masks on the arm sub-grid
+        if not self._is_small:
+            # Crisp 3x3 circular silver ring (r_ring=1.08) around a 1px dark center axle pin
+            self._pivot_clear_a: NDArray[np.float32] = np.clip(
+                (np.float32(1.18) - self._arm_r_piv) / np.float32(0.45),
+                np.float32(0.0),
+                np.float32(1.0),
+            ).astype(np.float32)
+            self._pivot_ring_a: NDArray[np.float32] = np.clip(
+                (np.float32(0.52) - np.abs(self._arm_r_piv - np.float32(1.08))) / np.float32(0.38),
+                np.float32(0.0),
+                np.float32(1.0),
+            ).astype(np.float32)
         else:
-            self._num_tracks = 1
-            self._track_baselines = (h // 2,)
-            self._track_intensities = (1.00,)
-            self._track_thermal_boost = (0.0,)
+            # Compact jewel pivot at 32x16: crisp circular ring (r=0.96) + subtle dark pin
+            self._pivot_clear_a = np.clip(
+                (np.float32(1.05) - self._arm_r_piv) / np.float32(0.42),
+                np.float32(0.0),
+                np.float32(1.0),
+            ).astype(np.float32)
+            self._pivot_ring_a = np.clip(
+                (np.float32(0.46) - np.abs(self._arm_r_piv - np.float32(0.96))) / np.float32(0.34),
+                np.float32(0.0),
+                np.float32(1.0),
+            ).astype(np.float32)
 
-        # Symmetric peak excursion headroom (6.0 px on 64x32 -> 13px peak-to-peak S-waves!)
-        if len(self._track_baselines) >= 2:
-            spacing = float(self._track_baselines[1] - self._track_baselines[0])
-            bottom_room = float(h - 1 - self._track_baselines[-1])
-            top_room = float(self._track_baselines[0])
-            self._max_amp: float = max(2.0, min(spacing, bottom_room + 0.5, top_room))
-        else:
-            self._max_amp = max(1.5, float(h - 1) * 0.42)
-        self._amp_scale: float = self._max_amp / 6.0
+        # Preallocated theme RGB vectors
+        th = self._theme
+        self._bg_rgb: NDArray[np.float32] = np.array(th.bg, dtype=np.float32)
+        self._axis_rgb: NDArray[np.float32] = np.array(th.axis_color, dtype=np.float32)
+        self._tick_rgb: NDArray[np.float32] = np.array(th.tick_color, dtype=np.float32)
+        self._arm_base_rgb: NDArray[np.float32] = np.array(th.arm_base, dtype=np.float32)
+        self._arm_tip_rgb: NDArray[np.float32] = np.array(th.arm_tip, dtype=np.float32)
+        self._tail_base_rgb: NDArray[np.float32] = np.array(th.tail_base, dtype=np.float32)
+        self._tail_tip_rgb: NDArray[np.float32] = np.array(th.tail_tip, dtype=np.float32)
+        self._pivot_ring_rgb: NDArray[np.float32] = np.array(th.pivot_ring, dtype=np.float32)
+        self._pivot_pin_rgb: NDArray[np.float32] = np.array(th.pivot_pin, dtype=np.float32)
+        self._nib_calm_rgb: NDArray[np.float32] = np.array(th.nib_calm, dtype=np.float32)
+        self._nib_hot_rgb: NDArray[np.float32] = np.array(th.nib_hot, dtype=np.float32)
+        self._nib_glow_rgb: NDArray[np.float32] = np.array(th.nib_glow, dtype=np.float32)
 
-        # Telemetry badge sizing mode
-        self._badge_full: bool = w >= 48 and h >= 24
-        self._badge_compact: bool = (not self._badge_full) and w >= 24 and h >= 14
+        # Single continuous full-height trace history buffer (x = 0 .. x_nib)
+        self._disp_buf: NDArray[np.float32] = np.zeros(self._trace_len, dtype=np.float32)
+        self._env_buf: NDArray[np.float32] = np.zeros(self._trace_len, dtype=np.float32)
 
         # Private RNG so global random state is untouched
         self._rng: random.Random = random.Random()
         self._synth_counter: int = 0
 
-        # Background feed synchronization
+        # Background USGS feed synchronization
         self._queue_lock: threading.Lock = threading.Lock()
         self._live_queue: deque[SeismicEvent] = deque()
         self._seen_feed_ids: set[str] = set()
         self._stop_event: threading.Event | None = None
         self._fetch_thread: threading.Thread | None = None
 
-        # Preallocated rendering buffers
-        self._work: NDArray[np.float32] = np.zeros((h, w, 3), dtype=np.float32)
-        self._frame: NDArray[np.uint8] = np.zeros((h, w, 3), dtype=np.uint8)
-        self._trace_lut: NDArray[np.float32] = np.zeros((256, 3), dtype=np.float32)
-        self._y_col: NDArray[np.int32] = np.arange(h, dtype=np.int32)[:, np.newaxis]
-
-        # Unified continuous helicorder history buffer across all stacked tracks.
-        # Slice k*trace_len .. (k+1)*trace_len corresponds to Track k (0=oldest top, -1=live bottom).
-        # Shifting left by 1 feeds x=0 of Track k seamlessly into x=trace_len-1 of Track k-1!
-        self._total_cols: int = self._num_tracks * self._trace_len
-        self._disp_buf: NDArray[np.float32] = np.zeros(self._total_cols, dtype=np.float32)
-        self._env_buf: NDArray[np.float32] = np.zeros(self._total_cols, dtype=np.float32)
-
-        # Simulation state
+        # Simulation & 2nd-order pendulum physics state
         self._sim_time: float = 0.0
         self._scroll_accum: float = 0.0
         self._scroll_cols: int = 0
         self._active_quake: _ActiveQuake | None = None
-        self._next_event_time: float = 1.6
+        self._next_event_time: float = 2.0
         self._micro_phase: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
         self._micro_noise: float = 0.0
+        self._tip_disp: float = 0.0   # physical pendulum stylus displacement from y_mid (px)
+        self._tip_vel: float = 0.0    # physical pendulum stylus vertical velocity (px/s)
+        self._tip_heat: float = 0.0   # smoothed nib thermal glow [0, 1]
         self._pending_disp: float = 0.0
         self._pending_env: float = 0.0
         self._has_pending: bool = False
-        self._tip_disp: float = 0.0
-        self._tip_flare: float = 0.0
-
-        # Telemetry corner badge state
-        self._badge_mag_str: str = ''
-        self._badge_region: str = ''
-        self._badge_mag: float = 0.0
-        self._badge_start_time: float = -100.0
-        self._badge_hold_dur: float = 5.2
 
     @classmethod
     def get_id(cls) -> str:
@@ -735,7 +459,7 @@ class Seismograph(Screensaver):
         self._scroll_accum = 0.0
         self._scroll_cols = 0
         self._active_quake = None
-        self._next_event_time = 1.6
+        self._next_event_time = 2.0
         self._micro_phase = (
             self._rng.uniform(0.0, math.tau),
             self._rng.uniform(0.0, math.tau),
@@ -743,18 +467,14 @@ class Seismograph(Screensaver):
             self._rng.uniform(0.0, math.tau),
         )
         self._micro_noise = 0.0
+        self._tip_disp = 0.0
+        self._tip_vel = 0.0
+        self._tip_heat = 0.0
         self._pending_disp = 0.0
         self._pending_env = 0.0
         self._has_pending = False
-        self._tip_disp = 0.0
-        self._tip_flare = 0.0
-        self._badge_mag_str = ''
-        self._badge_region = ''
-        self._badge_mag = 0.0
-        self._badge_start_time = -100.0
-        self._badge_hold_dur = 5.2
 
-        self._seed_initial_traces()
+        self._seed_initial_trace()
 
         if self._live_data:
             stop_event = threading.Event()
@@ -790,6 +510,7 @@ class Seismograph(Screensaver):
         depth_km: float = 12.0,
         event_id: str = 'manual',
         place: str = '',
+        polarity: float | None = None,
     ) -> None:
         """Start a specific earthquake waveform immediately at the current sim time."""
         ev = SeismicEvent(
@@ -798,12 +519,11 @@ class Seismograph(Screensaver):
             time_ms=0,
             depth_km=max(0.0, float(depth_km)),
             place=place,
-            region=extract_region_label(place),
         )
-        self._begin_quake(ev)
+        self._begin_quake(ev, polarity=polarity)
 
     # ------------------------------------------------------------------
-    # Background USGS Feed Fetcher
+    # Background USGS Feed Fetcher (Non-Blocking Daemon)
     # ------------------------------------------------------------------
 
     def _fetch_loop(self, stop_event: threading.Event) -> None:
@@ -817,7 +537,7 @@ class Seismograph(Screensaver):
             response = requests.get(
                 self._feed_url,
                 timeout=FETCH_TIMEOUT_SEC,
-                headers={'User-Agent': 'pifi-seismograph/2.0'},
+                headers={'User-Agent': 'pifi-seismograph/3.0'},
             )
             response.raise_for_status()
             payload = response.json()
@@ -855,141 +575,99 @@ class Seismograph(Screensaver):
         return self._synthesize_event(first_event=first_event)
 
     def _synthesize_event(self, first_event: bool = False) -> SeismicEvent:
-        """Synthesize a realistic Gutenberg-Richter earthquake (M2.5 - M6.4) with region."""
+        """Synthesize lively, varied museum earthquakes (delicate M3.1 to dramatic M6.5)."""
         self._synth_counter += 1
-        place, region, mag_bias, deep_prob = self._rng.choice(_SYNTH_ZONES)
+        place, mag_bias, deep_prob = self._rng.choice(_SYNTH_ZONES)
         if first_event:
-            mag = self._rng.uniform(4.4, 5.7)
+            mag = self._rng.uniform(4.8, 5.9)
         else:
-            mag = 2.5 + self._rng.expovariate(1.08) + max(0.0, mag_bias * 0.5)
-            while mag > 6.4:
-                mag = 2.5 + self._rng.expovariate(1.08)
+            # Varied museum pacing: ~35% delicate M3.0-3.9, ~35% medium M4.0-5.2, ~30% big M5.3-6.5
+            tier = self._rng.random()
+            if tier < 0.35:
+                mag = self._rng.uniform(3.0, 3.9)
+            elif tier < 0.70:
+                mag = self._rng.uniform(4.1, 5.2) + max(0.0, mag_bias * 0.25)
+            else:
+                mag = self._rng.uniform(5.4, 6.45) + max(0.0, mag_bias * 0.15)
+            mag = max(2.6, min(6.6, mag))
+
         if self._rng.random() < deep_prob:
-            depth = self._rng.uniform(45.0, 240.0)
+            depth = self._rng.uniform(45.0, 220.0)
         else:
             depth = self._rng.uniform(5.0, 35.0)
+
         return SeismicEvent(
             event_id=f'synth-{self._synth_counter}',
             magnitude=round(mag, 1),
             time_ms=0,
             depth_km=round(depth, 1),
             place=place,
-            region=region,
         )
 
     # ------------------------------------------------------------------
-    # Waveform Synthesis & Simulation
+    # Waveform Synthesis & 2nd-Order Damped Spring-Mass Pendulum Physics
     # ------------------------------------------------------------------
 
-    def _seed_initial_traces(self) -> None:
-        """Pre-populate upper historical tracks with realistic recent seismic history."""
+    def _seed_initial_trace(self) -> None:
+        """Initialize the single trace buffer with serene ambient microseisms."""
         step_dt = 1.0 / (BASE_SCROLL_COLS_PER_SEC * self._scroll_speed)
-        total = self._total_cols
-        t_len = self._trace_len
-
-        # Start with organic ambient microseisms across the entire helicorder timeline.
         noise = 0.0
-        for col in range(total):
-            t_back = -(total - 1 - col) * step_dt
-            noise = 0.72 * noise + self._rng.uniform(-0.12, 0.12)
+        for col in range(self._trace_len):
+            t_back = -(self._trace_len - 1 - col) * step_dt
+            noise = 0.72 * noise + self._rng.uniform(-0.10, 0.10)
             self._disp_buf[col] = self._ambient_microseism(t_back, noise_override=noise)
             self._env_buf[col] = 0.0
-
-        # Seed staggered, varied three-phase past quakes on upper historical tracks so frame 0
-        # reads as a serene, balanced observatory helicorder with clean negative space.
-        hist_specs: list[tuple[int, float, float]]
-        if self._num_tracks >= 4:
-            # (start_col, min_mag, max_mag) staggered across Track 0, Track 1, and Track 2
-            hist_specs = [
-                (int(t_len * 0.44), 4.0, 4.7),
-                (t_len + int(t_len * 0.08), 3.3, 4.0),
-                (2 * t_len + int(t_len * 0.32), 4.8, 5.5),
-            ]
-        elif self._num_tracks == 2:
-            hist_specs = [(int(t_len * 0.14), 4.2, 5.0)]
-        else:
-            hist_specs = []
-
-        for start_col, min_mag, max_mag in hist_specs:
-            # Prefer a real USGS event if already queued; otherwise synthesize one in range.
-            ev: SeismicEvent | None = None
-            with self._queue_lock:
-                if self._live_queue:
-                    ev = self._live_queue[0]
-                    self._live_queue.rotate(-1)
-            if ev is None:
-                ev = self._synthesize_event(first_event=False)
-                if ev.magnitude < min_mag or ev.magnitude > max_mag:
-                    ev = SeismicEvent(
-                        event_id=ev.event_id,
-                        magnitude=round(self._rng.uniform(min_mag, max_mag), 1),
-                        time_ms=ev.time_ms,
-                        depth_km=ev.depth_km,
-                        place=ev.place,
-                        region=ev.region,
-                    )
-
-            t_start = -(total - 1 - start_col) * step_dt
-            quake = self._create_quake(ev, t_start)
-            dur_cols = int(math.ceil(quake.total_dur / step_dt)) + 1
-            # Keep seeded history cleanly inside the upper historical bands (before live track)
-            max_hist_col = (self._num_tracks - 1) * t_len
-            end_col = min(max_hist_col, start_col + dur_cols)
-
-            # Sample 4 sub-steps per column (matching live peak-preserving capture)
-            for col in range(max(0, start_col), end_col):
-                t_col = -(total - 1 - col) * step_dt
-                best_d = 0.0
-                best_e = 0.0
-                for sub in range(4):
-                    d_q, e_q = self._evaluate_quake(quake, t_col + sub * (step_dt * 0.25))
-                    if abs(d_q) >= abs(best_d):
-                        best_d = d_q
-                    if e_q > best_e:
-                        best_e = e_q
-                combined = float(self._disp_buf[col]) + best_d
-                self._disp_buf[col] = max(-self._max_amp, min(self._max_amp, combined))
-                self._env_buf[col] = max(float(self._env_buf[col]), best_e)
-
         self._tip_disp = float(self._disp_buf[-1])
+        self._tip_vel = 0.0
 
     def _magnitude_to_amp(self, magnitude: float) -> float:
-        """Map earthquake magnitude smoothly to pixel excursion (scaled for display height).
+        """Map earthquake magnitude smoothly to full-height excursion (64x32 max = +-13px).
 
-        Anchor points at 64x32 (max_amp = 6.0 px -> 13px peak-to-peak):
-          M2.5 -> +-1.9 px
-          M3.4 -> +-2.8 px
-          M4.5 -> +-4.0 px
-          M5.8 -> +-5.6 px
-          M6.2+ -> +-6.0 px
+        Anchor points at 64x32:
+          M2.6 -> +-2.6 px
+          M3.2 -> +-4.0 px  (delicate tremor tickling the arm ~13 deg)
+          M4.5 -> +-7.8 px  (medium tremor ~25 deg)
+          M5.8 -> +-11.6 px (dramatic shock ~34 deg)
+          M6.3+ -> +-13.0 px (monumental full-height whip ~37 deg, y=2..28)
         """
-        if magnitude <= 2.5:
-            amp64 = max(1.2, 1.9 - 0.6 * (2.5 - magnitude))
-        elif magnitude <= 6.2:
-            t = (magnitude - 2.5) / 3.7
-            amp64 = 1.9 + 4.1 * (t ** 1.08)
+        if magnitude <= 2.6:
+            amp64 = max(1.6, 2.6 - 0.8 * (2.6 - magnitude))
+        elif magnitude <= 6.3:
+            u = (magnitude - 2.6) / 3.7
+            amp64 = 2.6 + 10.4 * (u ** 1.04)
         else:
-            amp64 = 6.0
+            amp64 = 13.0
         return min(self._max_amp, amp64 * self._amp_scale)
 
-    def _create_quake(self, event: SeismicEvent, start_time: float) -> _ActiveQuake:
+    def _create_quake(
+        self,
+        event: SeismicEvent,
+        start_time: float,
+        polarity: float | None = None,
+    ) -> _ActiveQuake:
         mag = event.magnitude
-        mag_norm = max(0.0, min(1.0, (mag - 2.5) / 3.7))
+        mag_norm = max(0.0, min(1.0, (mag - 2.6) / 3.7))
         depth_factor = min(1.0, event.depth_km / 180.0)
 
-        p_dur = max(0.95, min(1.65, 1.00 + 0.38 * depth_factor + self._rng.uniform(0.0, 0.24)))
-        s_dur = max(1.9, min(3.8, 1.95 + 1.65 * mag_norm + self._rng.uniform(-0.12, 0.22)))
-        coda_dur = max(1.8, min(3.6, 1.85 + 1.55 * mag_norm + self._rng.uniform(-0.12, 0.22)))
+        p_dur = max(0.85, min(1.45, 0.90 + 0.34 * depth_factor + self._rng.uniform(0.0, 0.20)))
+        s_dur = max(1.9, min(3.6, 1.95 + 1.50 * mag_norm + self._rng.uniform(-0.12, 0.22)))
+        coda_dur = max(1.8, min(3.4, 1.85 + 1.40 * mag_norm + self._rng.uniform(-0.12, 0.22)))
 
         peak_amp = self._magnitude_to_amp(mag)
-        peak_energy = max(0.28, min(1.0, 0.28 + 0.72 * (mag_norm ** 0.88)))
+        peak_energy = max(0.24, min(1.0, 0.24 + 0.76 * (mag_norm ** 0.88)))
 
-        # Frequencies tuned to 7.5 px/s scroll rate for razor-sharp 1px needle peaks (zero boxy U-loops)
-        f_p = self._rng.uniform(2.45, 2.85) + 0.12 * depth_factor
-        f_s = self._rng.uniform(1.82, 2.16) - 0.12 * mag_norm
-        f_c1 = f_s * self._rng.uniform(1.06, 1.20)
-        f_c2 = f_s * self._rng.uniform(1.42, 1.62)
-        f_c3 = f_s * self._rng.uniform(0.68, 0.82)
+        # Frequencies calibrated to 9.5 px/s scroll rate so S-waves carve dramatic,
+        # sculptural full-height waves (~5.5-7 px/cycle) with crisp black separation.
+        f_p = self._rng.uniform(2.40, 2.85) + 0.14 * depth_factor
+        f_s = self._rng.uniform(1.38, 1.68) - 0.12 * mag_norm
+        f_c1 = f_s * self._rng.uniform(1.12, 1.28)
+        f_c2 = f_s * self._rng.uniform(1.52, 1.74)
+        f_c3 = f_s * self._rng.uniform(0.72, 0.86)
+
+        if polarity is None:
+            pol = 1.0 if self._rng.random() < 0.5 else -1.0
+        else:
+            pol = 1.0 if polarity >= 0.0 else -1.0
 
         return _ActiveQuake(
             event=event,
@@ -999,12 +677,13 @@ class Seismograph(Screensaver):
             coda_dur=coda_dur,
             peak_amp=peak_amp,
             peak_energy=peak_energy,
+            polarity=pol,
             f_p=f_p,
             f_s=f_s,
             f_c1=f_c1,
             f_c2=f_c2,
             f_c3=f_c3,
-            ph1=self._rng.uniform(0.0, math.tau),
+            ph1=0.0,  # causal onset from 0 so P-wave delivers a sharp physical snap!
             ph2=self._rng.uniform(0.0, math.tau),
             ph3=self._rng.uniform(0.0, math.tau),
             ph4=self._rng.uniform(0.0, math.tau),
@@ -1013,157 +692,194 @@ class Seismograph(Screensaver):
             ph7=self._rng.uniform(0.0, math.tau),
         )
 
-    def _begin_quake(self, event: SeismicEvent) -> None:
-        quake = self._create_quake(event, self._sim_time)
+    def _begin_quake(self, event: SeismicEvent, polarity: float | None = None) -> None:
+        quake = self._create_quake(event, self._sim_time, polarity=polarity)
         self._active_quake = quake
 
-        # Update corner telemetry badge
-        region = event.region if event.region else extract_region_label(event.place)
-        self._badge_mag = event.magnitude
-        self._badge_mag_str = f'M{event.magnitude:.1f}'
-        self._badge_region = region
-        self._badge_start_time = self._sim_time
-        self._badge_hold_dur = max(4.6, min(6.0, quake.p_dur + quake.s_dur + 0.65))
-
-        # Schedule next event with a calm unobstructed breather after coda
+        # Lively museum cadence: a new tremor arrives every ~6-11 seconds while
+        # guaranteeing a serene breathing pause after coda settles.
         quake_end = self._sim_time + quake.total_dur
-        cadence_target = self._sim_time + self._rng.uniform(9.5, 15.0)
-        calm_target = quake_end + self._rng.uniform(3.2, 5.8)
+        cadence_target = self._sim_time + self._rng.uniform(6.2, 10.8)
+        calm_target = quake_end + self._rng.uniform(1.6, 3.2)
         self._next_event_time = max(cadence_target, calm_target)
 
     def _ambient_microseism(self, t: float, noise_override: float | None = None) -> float:
         p0, p1, p2, p3 = self._micro_phase
         swell = (
-            0.22 * math.sin(math.tau * 0.31 * t + p0)
-            + 0.18 * math.sin(math.tau * 0.67 * t + p1)
-            + 0.14 * math.sin(math.tau * 1.37 * t + p2)
-            + 0.11 * math.sin(math.tau * 2.51 * t + p3)
+            0.28 * math.sin(math.tau * 0.31 * t + p0)
+            + 0.24 * math.sin(math.tau * 0.71 * t + p1)
+            + 0.19 * math.sin(math.tau * 1.43 * t + p2)
+            + 0.14 * math.sin(math.tau * 2.57 * t + p3)
         )
         noise = self._micro_noise if noise_override is None else noise_override
-        return (swell + noise * 1.15) * min(1.0, self._amp_scale)
+        # Delicate organic ocean-surf microseisms: calm baseline with occasional 1px shiver
+        return (swell + noise * 1.15) * min(1.0, max(0.55, self._amp_scale))
 
     def _evaluate_quake(self, q: _ActiveQuake, t: float) -> tuple[float, float]:
         elapsed = t - q.start_time
         if elapsed < 0.0 or elapsed >= q.total_dur:
             return 0.0, 0.0
 
-        # Phase 1: P-wave onset (sharp, higher frequency, ~28% peak amplitude)
+        # Phase 1: P-wave onset — crisp initial snap + rapid higher-frequency tremor
         if elapsed < q.p_dur:
             u = elapsed / q.p_dur
-            attack = min(1.0, u / 0.10)
-            body = 0.72 + 0.28 * math.sin(math.pi * u)
-            env = 0.28 * attack * body
+            attack = 1.0 - math.exp(-elapsed / 0.045)
+            body = 0.74 + 0.26 * math.sin(math.pi * u)
+            env = 0.29 * attack * body
             wave = (
-                0.64 * math.sin(math.tau * q.f_p * elapsed + q.ph1)
-                + 0.36 * math.sin(math.tau * (q.f_p * 1.37) * elapsed + q.ph2)
+                0.70 * math.sin(math.tau * q.f_p * elapsed + q.ph1)
+                + 0.30 * math.sin(math.tau * (q.f_p * 1.39) * elapsed + q.ph2)
             )
-            return q.peak_amp * env * wave, q.peak_energy * min(1.0, env * 1.60)
+            # Crisp causal first-motion impulse right at onset so pendulum snaps with overshoot
+            snap = 0.22 * math.exp(-elapsed / 0.085) * math.sin(math.tau * q.f_p * 0.9 * elapsed)
+            disp = q.peak_amp * q.polarity * (env * wave + snap)
+            return disp, q.peak_energy * min(1.0, (env + abs(snap) * 0.6) * 1.55)
 
-        # Phase 2: S-wave mainshock (sharp spiky needle excursions without flat-top clipping)
+        # Phase 2: S-wave mainshock — huge sweeping sculptural full-height excursions
         s_elapsed = elapsed - q.p_dur
         if s_elapsed < q.s_dur:
             u = s_elapsed / q.s_dur
-            s_attack = 1.0 - math.exp(-u * 13.0)
-            s_shape = 0.42 + 0.58 * math.sin(math.pi * (u ** 0.68))
+            s_attack = 1.0 - math.exp(-u * 13.5)
+            s_shape = 0.44 + 0.56 * math.sin(math.pi * (u ** 0.66))
             s_env = s_attack * s_shape
-            beat = 0.76 + 0.24 * math.cos(math.tau * 0.74 * s_elapsed + q.ph6)
+            beat = 0.78 + 0.22 * math.cos(math.tau * 0.68 * s_elapsed + q.ph6)
             s_wave = (
-                0.62 * math.sin(math.tau * q.f_s * s_elapsed + q.ph3)
-                + 0.24 * math.sin(math.tau * (q.f_s * 1.52) * s_elapsed + q.ph4)
-                + 0.14 * math.sin(math.tau * (q.f_s * 0.71) * s_elapsed + q.ph5)
+                0.66 * math.sin(math.tau * q.f_s * s_elapsed + q.ph3)
+                + 0.22 * math.sin(math.tau * (q.f_s * 1.53) * s_elapsed + q.ph4)
+                + 0.12 * math.sin(math.tau * (q.f_s * 0.69) * s_elapsed + q.ph5)
             )
-            p_tail = 0.18 * math.exp(-s_elapsed * 8.0) * math.sin(
+            p_tail = 0.15 * math.exp(-s_elapsed * 7.5) * math.sin(
                 math.tau * q.f_p * elapsed + q.ph1
             )
-            raw_s = 1.18 * s_env * beat * s_wave + p_tail
-            # Subtle peak shaping preserves crisp 1px needle tips while bounding excursion
-            disp = q.peak_amp * max(-1.02, min(1.02, raw_s))
-            env_energy = q.peak_energy * min(1.0, 0.30 + 0.80 * s_env)
+            raw_s = q.polarity * (1.22 * s_env * beat * s_wave + p_tail)
+            # Smooth soft-knee saturation keeps sharp sculptural needle peaks without flat clipping
+            bounded = math.tanh(raw_s * 1.05) / math.tanh(1.05)
+            disp = q.peak_amp * bounded
+            env_energy = q.peak_energy * min(1.0, 0.32 + 0.78 * s_env)
             return disp, env_energy
 
-        # Phase 3: Coda tail (exponential decay settling back to quiet microseisms)
+        # Phase 3: Coda tail — exponential decay settling organically back to equilibrium
         c_elapsed = s_elapsed - q.s_dur
         u = c_elapsed / q.coda_dur
-        coda_env = 0.45 * math.exp(-3.2 * u) * (1.0 - u * u * u)
+        coda_env = 0.46 * math.exp(-3.0 * u) * (1.0 - u * u * u)
         t_cont = q.s_dur + c_elapsed
         c_wave = (
-            0.50 * math.sin(math.tau * q.f_c1 * t_cont + q.ph3)
-            + 0.32 * math.sin(math.tau * q.f_c2 * t_cont + q.ph4)
+            0.52 * math.sin(math.tau * q.f_c1 * t_cont + q.ph3)
+            + 0.30 * math.sin(math.tau * q.f_c2 * t_cont + q.ph4)
             + 0.18 * math.sin(math.tau * q.f_c3 * t_cont + q.ph7)
         )
-        disp = q.peak_amp * coda_env * c_wave
+        disp = q.peak_amp * q.polarity * coda_env * c_wave
         env_energy = q.peak_energy * min(1.0, coda_env * 1.65)
         return disp, env_energy
 
     def _advance_simulation(self, dt: float) -> None:
+        t_start = self._sim_time
         self._sim_time += dt
 
         # Gentle AR(1) filtered microseism texture
-        self._micro_noise = 0.72 * self._micro_noise + self._rng.uniform(-0.12, 0.12)
+        self._micro_noise = 0.72 * self._micro_noise + self._rng.uniform(-0.10, 0.10)
 
         # Trigger scheduled earthquake onset
         if self._active_quake is None and self._sim_time >= self._next_event_time:
-            first_ev = self._synth_counter <= self._num_tracks and self._sim_time < 3.5
+            first_ev = self._synth_counter == 0 and self._sim_time < 4.0
             self._begin_quake(self._dequeue_next_event(first_event=first_ev))
 
-        # Evaluate instantaneous write-head displacement
-        ambient = self._ambient_microseism(self._sim_time)
-        quake_disp = 0.0
-        quake_env = 0.0
+        # Expire completed quake cleanly
         if self._active_quake is not None:
             if self._sim_time - self._active_quake.start_time >= self._active_quake.total_dur:
                 self._active_quake = None
-            else:
-                quake_disp, quake_env = self._evaluate_quake(self._active_quake, self._sim_time)
 
-        disp = max(-self._max_amp, min(self._max_amp, ambient + quake_disp))
-        self._tip_disp = disp
+        # Integrate 2nd-order damped spring-mass pendulum with sub-stepping for
+        # rock-solid stability, true P-wave overshoot, and natural inertia ring-down.
+        sub_dt = dt / float(_PENDULUM_SUBSTEPS)
+        omega_sq = _PENDULUM_OMEGA_N * _PENDULUM_OMEGA_N
+        two_zeta_wn = 2.0 * _PENDULUM_ZETA * _PENDULUM_OMEGA_N
+        limit = self._max_amp
 
-        # Smooth write-head flare responds rapidly to tremor energy
-        inst_energy = min(1.0, abs(disp) / max(1.0, self._max_amp))
-        target_flare = min(1.0, 0.58 * quake_env + 0.50 * inst_energy)
-        self._tip_flare = self._tip_flare * 0.65 + target_flare * 0.35
+        y_pos = self._tip_disp
+        y_vel = self._tip_vel
+        peak_sub_disp = y_pos
+        peak_sub_env = 0.0
+        quake = self._active_quake
 
-        # Peak-preserving sub-tick capture prevents S-wave spikes from aliasing between columns
-        if not self._has_pending or abs(disp) >= abs(self._pending_disp):
-            self._pending_disp = disp
+        for sub in range(_PENDULUM_SUBSTEPS):
+            t_sub = t_start + (sub + 1) * sub_dt
+            ambient = self._ambient_microseism(t_sub)
+            q_disp = 0.0
+            q_env = 0.0
+            if quake is not None:
+                q_disp, q_env = self._evaluate_quake(quake, t_sub)
+            y_target = max(-limit, min(limit, ambient + q_disp))
+
+            # Symplectic Euler update of the damped harmonic oscillator
+            acc = omega_sq * (y_target - y_pos) - two_zeta_wn * y_vel
+            y_vel += acc * sub_dt
+            y_pos += y_vel * sub_dt
+
+            # Soft mechanical travel stops keep stylus tip cleanly inside display bounds
+            if y_pos > limit:
+                y_pos = limit
+                if y_vel > 0.0:
+                    y_vel *= -0.18
+            elif y_pos < -limit:
+                y_pos = -limit
+                if y_vel < 0.0:
+                    y_vel *= -0.18
+
+            if abs(y_pos) >= abs(peak_sub_disp):
+                peak_sub_disp = y_pos
+            if q_env > peak_sub_env:
+                peak_sub_env = q_env
+
+        self._tip_disp = y_pos
+        self._tip_vel = y_vel
+
+        # Nib thermal heat reacts swiftly to stylus velocity & tremor energy
+        vel_norm = min(1.0, abs(y_vel) / max(18.0, 52.0 * self._amp_scale))
+        disp_norm = min(1.0, abs(y_pos) / max(1.0, limit))
+        target_heat = min(1.0, 0.62 * vel_norm + 0.36 * peak_sub_env + 0.24 * disp_norm)
+        # Fast warm-up, smooth cool-down
+        blend = 0.45 if target_heat > self._tip_heat else 0.20
+        self._tip_heat = self._tip_heat * (1.0 - blend) + target_heat * blend
+
+        # Peak-preserving capture across sub-scroll frames so needle crests never alias
+        if not self._has_pending or abs(peak_sub_disp) >= abs(self._pending_disp):
+            self._pending_disp = peak_sub_disp
             self._has_pending = True
-        if quake_env > self._pending_env:
-            self._pending_env = quake_env
+        if peak_sub_env > self._pending_env:
+            self._pending_env = peak_sub_env
 
-        # Advance fractional scroll accumulator
+        # Advance paper conveyor scroll accumulator
         self._scroll_accum += dt * BASE_SCROLL_COLS_PER_SEC * self._scroll_speed
         while self._scroll_accum >= 1.0:
             self._scroll_accum -= 1.0
-            self._shift_helicorder_column(self._pending_disp, self._pending_env)
-            self._pending_disp = disp
-            self._pending_env = quake_env
+            self._shift_trace_column(self._pending_disp, self._pending_env)
+            self._pending_disp = y_pos
+            self._pending_env = peak_sub_env
             self._has_pending = False
 
-        # Live write-head column updates at full tick rate for crisp 30 FPS responsiveness
+        # Live contact column updates at full tick rate directly beneath the nib
         self._disp_buf[-1] = self._tip_disp
-        self._env_buf[-1] = max(quake_env, float(self._env_buf[-1]) * 0.85)
+        self._env_buf[-1] = max(peak_sub_env, float(self._env_buf[-1]) * 0.84)
 
-    def _shift_helicorder_column(self, new_disp: float, new_env: float) -> None:
+    def _shift_trace_column(self, new_disp: float, new_env: float) -> None:
         self._scroll_cols += 1
-        # Single unified shift guarantees exact continuous wrapping across all tracks:
-        # Track 3 left edge -> Track 2 right edge -> Track 1 right edge -> Track 0 right edge.
         self._disp_buf[:-1] = self._disp_buf[1:]
         self._disp_buf[-1] = new_disp
         self._env_buf[:-1] = self._env_buf[1:]
         self._env_buf[-1] = new_env
 
     # ------------------------------------------------------------------
-    # LUT & Rendering
+    # LUT & Pure Minimalist Museum Rendering
     # ------------------------------------------------------------------
 
     def _build_trace_lut(self) -> None:
-        """Build 256-entry thermal trace ramp: bone-white -> signal amber -> vermilion-crimson."""
+        """Build 256-entry Braun thermal ramp: warm bone-white -> signal amber -> vermilion."""
         th = self._theme
         c0 = np.array(th.trace_calm, dtype=np.float32)
         c1 = np.array(th.trace_mod, dtype=np.float32)
         c2 = np.array(th.trace_peak, dtype=np.float32)
-        pivot = 0.44
+        pivot = 0.46
         for i in range(256):
             e = i / 255.0
             if e <= pivot:
@@ -1173,106 +889,57 @@ class Seismograph(Screensaver):
                 a = (e - pivot) / (1.0 - pivot)
                 self._trace_lut[i] = c1 * (1.0 - a) + c2 * a
 
-    def _badge_alpha(self) -> float:
-        """Compute smooth fade-in / hold / fade-out alpha for the USGS telemetry badge."""
-        if not self._badge_mag_str:
-            return 0.0
-        elapsed = self._sim_time - self._badge_start_time
-        if elapsed < 0.0:
-            return 0.0
-        fade_in = 0.45
-        hold = self._badge_hold_dur
-        fade_out = 0.85
-        if elapsed < fade_in:
-            u = elapsed / fade_in
-            return 1.0 - (1.0 - u) ** 3
-        if elapsed < fade_in + hold:
-            return 1.0
-        out_elapsed = elapsed - (fade_in + hold)
-        if out_elapsed < fade_out:
-            return 1.0 - _smoothstep(out_elapsed / fade_out)
-        return 0.0
-
-    def _badge_mag_color(self, magnitude: float) -> tuple[float, float, float]:
-        th = self._theme
-        if magnitude <= 3.8:
-            return th.badge_mag_low
-        if magnitude >= 5.5:
-            return th.badge_mag_high
-        if magnitude <= 4.7:
-            a = (magnitude - 3.8) / 0.9
-            c0, c1 = th.badge_mag_low, th.badge_mag_mid
-        else:
-            a = (magnitude - 4.7) / 0.8
-            c0, c1 = th.badge_mag_mid, th.badge_mag_high
-        return (
-            c0[0] + (c1[0] - c0[0]) * a,
-            c0[1] + (c1[1] - c0[1]) * a,
-            c0[2] + (c1[2] - c0[2]) * a,
-        )
-
     def _render_frame(self) -> None:
-        th = self._theme
-        w = int(self._width)
         h = int(self._height)
 
-        # 1. Pure clean obsidian-black (or flat archival ivory) field
-        self._work[:] = th.bg
+        # 1. Pure matte obsidian void (or flat minimal archival cream sheet)
+        self._work[:] = self._bg_rgb
 
-        # 2. Whisper-subtle 1px scrolling time ticks along the very bottom edge (y = h - 1)
-        spacing = self._tick_spacing
-        first_tx = (spacing - (self._scroll_cols % spacing)) % spacing
-        tick_xs = np.arange(first_tx, self._trace_len, spacing, dtype=np.int32)
-        if tick_xs.size:
-            self._work[h - 1, tick_xs] = th.tick_color
+        # 2. Whisper-faint minimalist orientation cues: center equilibrium hairline & bottom ticks
+        self._draw_orientation_cues(h)
 
-        # 3. Stacked parallel helicorder tracks drawn oldest -> newest (Track 0 -> live bottom)
-        bg_arr = np.array(th.bg, dtype=np.float32)
-        t_len = self._trace_len
-        for idx in range(self._num_tracks):
-            start = idx * t_len
-            end = start + t_len
-            self._draw_track(
-                disp_k=self._disp_buf[start:end],
-                env_k=self._env_buf[start:end],
-                baseline_y=self._track_baselines[idx],
-                intensity=self._track_intensities[idx],
-                thermal_boost=self._track_thermal_boost[idx],
-                is_live=(idx == self._num_tracks - 1),
-                bg_arr=bg_arr,
-            )
+        # 3. Single razor-sharp full-height continuous seismic trace (x = 0..x_nib)
+        self._draw_trace(h)
 
-        # 4. Crisp glowing write-head cursor pixel at the live right edge
-        self._draw_write_head(w, h)
+        # 4. Sleek sub-pixel AA tapered pendulum stylus arm, counterweight stub, & circular pivot
+        self._draw_stylus_arm()
 
-        # 5. Minimalist top-left USGS telemetry readout (smoothly fades in/out per event)
-        badge_alpha = self._badge_alpha()
-        if badge_alpha > 0.005 and (self._badge_full or self._badge_compact):
-            self._draw_telemetry_badge(w, h, badge_alpha)
+        # 5. Glowing incandescent nib right at the stylus contact point (x_nib, y_tip)
+        self._draw_nib(h)
 
-        # Finalize uint8 RGB output buffer
         np.clip(self._work, 0.0, 255.0, out=self._work)
         np.copyto(self._frame, self._work, casting='unsafe')
 
-    def _draw_track(
-        self,
-        disp_k: NDArray[np.float32],
-        env_k: NDArray[np.float32],
-        baseline_y: int,
-        intensity: float,
-        thermal_boost: float,
-        is_live: bool,
-        bg_arr: NDArray[np.float32],
-    ) -> None:
-        h = int(self._height)
-        y_abs = np.clip(float(baseline_y) + disp_k, 0.0, float(h - 1))
+    def _draw_orientation_cues(self, height: int) -> None:
+        t_len = self._trace_len
+        fade = self._fade_x[:, np.newaxis]
+
+        # Ultra-dim 1px center equilibrium hairline across the trace zone
+        if 0 <= self._y_axis < height:
+            self._work[self._y_axis, :t_len] = (
+                self._bg_rgb * (np.float32(1.0) - fade) + self._axis_rgb * fade
+            )
+
+        # Whisper-dim 1px scrolling time-tick pips along bottom row (y = h - 1)
+        spacing = self._tick_spacing
+        first_tx = (spacing - (self._scroll_cols % spacing)) % spacing
+        tick_xs = np.arange(first_tx, t_len, spacing, dtype=np.int32)
+        if tick_xs.size:
+            t_fade = self._fade_x[tick_xs][:, np.newaxis]
+            self._work[height - 1, tick_xs] = (
+                self._bg_rgb * (np.float32(1.0) - t_fade) + self._tick_rgb * t_fade
+            )
+
+    def _draw_trace(self, height: int) -> None:
+        t_len = self._trace_len
+        y_abs = np.clip(self._y_mid + self._disp_buf, 0.0, float(height - 1))
         yi = np.rint(y_abs).astype(np.int32)
 
         yp = np.empty_like(yi)
         yp[0] = yi[0]
         yp[1:] = yi[:-1]
 
-        # Continuous 1px vertical spans: zero broken dots, zero double-thick diagonals
+        # Continuous 1px vertical spans connect fast vertical whips with zero broken dots
         diff = yi - yp
         span_lo = np.where(diff > 1, yp + 1, yi)
         span_hi = np.where(diff < -1, yp - 1, yi)
@@ -1284,145 +951,171 @@ class Seismograph(Screensaver):
         if not ys_idx.size:
             return
 
-        env_p = env_k[xs_idx]
+        env_p = self._env_buf[xs_idx]
         dist_norm = np.clip(
-            np.abs(ys_idx.astype(np.float32) - np.float32(baseline_y))
+            np.abs(ys_idx.astype(np.float32) - np.float32(self._y_mid))
             / np.float32(max(1.0, self._max_amp)),
-            0.0,
-            1.0,
+            np.float32(0.0),
+            np.float32(1.0),
         )
 
-        # Calm columns remain crisp bone-white; active shakes warm through amber into vermilion peaks
-        active_flag = (env_p > 0.04).astype(np.float32)
+        # Calm microseisms stay crisp bone-white; tremors warm through amber to vermilion peaks
+        active_flag = (env_p > np.float32(0.035)).astype(np.float32)
         pixel_energy = np.clip(
-            env_p * (0.42 + 0.80 * dist_norm)
-            + np.maximum(0.0, dist_norm - 0.18) * 0.34 * active_flag,
-            0.0,
-            1.0,
+            env_p * (np.float32(0.32) + np.float32(0.82) * dist_norm)
+            + np.maximum(np.float32(0.0), dist_norm - np.float32(0.14))
+            * np.float32(0.42)
+            * active_flag,
+            np.float32(0.0),
+            np.float32(1.0),
         )
-        lut_idx = (pixel_energy * 255.0).astype(np.int32)
+        lut_idx = (pixel_energy * np.float32(255.0)).astype(np.int32)
         rgb = self._trace_lut[lut_idx]
 
-        # Keep vertical connecting bridge strokes subtly lighter than sample crests for crisp waveforms
+        # Slightly taper vertical bridge brightness vs sample crests for ink-pen crispness
         is_crest = ys_idx == yi[xs_idx]
-        bridge_scale = np.where(is_crest, 1.0, 0.84 if is_live else 0.82).astype(np.float32)
+        bridge_scale = np.where(is_crest, np.float32(1.0), np.float32(0.88)).astype(np.float32)
+        alpha = self._fade_x[xs_idx] * bridge_scale
 
-        if is_live:
-            eff_alpha = bridge_scale
-        else:
-            # Preserve thermal amber/vermilion visibility on archived major earthquakes
-            eff_alpha = np.minimum(0.84, intensity * (1.0 + thermal_boost * pixel_energy)) * bridge_scale
+        # Subtle tight 1px phosphor afterglow ONLY on high-energy peaks (dark obsidian theme)
+        # so calm lines stay razor-crisp 1px!
+        if not self._theme.is_light:
+            peak_mask = pixel_energy > np.float32(0.52)
+            if np.any(peak_mask):
+                py_pk = ys_idx[peak_mask]
+                px_pk = xs_idx[peak_mask]
+                e_pk = pixel_energy[peak_mask]
+                rgb_pk = rgb[peak_mask]
+                halo_str = (
+                    (e_pk - np.float32(0.52))
+                    / np.float32(0.48)
+                    * np.float32(0.24)
+                    * self._fade_x[px_pk]
+                )[:, np.newaxis]
+                halo_rgb = rgb_pk * halo_str
+                for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                    ny = py_pk + dy
+                    nx = px_pk + dx
+                    valid = (ny >= 0) & (ny < height) & (nx >= 0) & (nx < t_len)
+                    if np.any(valid):
+                        vy = ny[valid]
+                        vx = nx[valid]
+                        self._work[vy, vx] = np.maximum(self._work[vy, vx], halo_rgb[valid])
 
-        a_col = eff_alpha[:, np.newaxis]
+        # Composite the razor-sharp 1px core trace cleanly on top
+        a_col = alpha[:, np.newaxis]
         if self._theme.is_light:
-            # On flat archival paper, blend dim historical tracks smoothly toward ivory paper
             self._work[ys_idx, xs_idx] = (
-                self._work[ys_idx, xs_idx] * (1.0 - a_col) + rgb * a_col
+                self._work[ys_idx, xs_idx] * (np.float32(1.0) - a_col) + rgb * a_col
             )
-        elif is_live:
-            self._work[ys_idx, xs_idx] = rgb * a_col
         else:
-            # On obsidian black, let brighter thermal scars shine cleanly without darkening overlaps
-            shaded = rgb * a_col + bg_arr * (1.0 - a_col)
-            self._work[ys_idx, xs_idx] = np.maximum(self._work[ys_idx, xs_idx], shaded)
+            core = self._bg_rgb * (np.float32(1.0) - a_col) + rgb * a_col
+            self._work[ys_idx, xs_idx] = np.maximum(self._work[ys_idx, xs_idx], core)
 
-    def _draw_write_head(self, width: int, height: int) -> None:
-        th = self._theme
-        ix = self._x_head
-        iy = max(0, min(height - 1, int(round(self._track_baselines[-1] + self._tip_disp))))
-        flare = self._tip_flare
+    def _draw_stylus_arm(self) -> None:
+        """Render the tapered geometric pendulum arm, counter-pivoting stub, and circular fulcrum."""
+        dst = self._work[:, self._arm_x0:]
+        rx = self._arm_rx
+        ry = self._arm_ry
 
-        head_rgb = np.array(
-            (
-                th.cursor_calm[0] + (th.cursor_hot[0] - th.cursor_calm[0]) * flare,
-                th.cursor_calm[1] + (th.cursor_hot[1] - th.cursor_calm[1]) * flare,
-                th.cursor_calm[2] + (th.cursor_hot[2] - th.cursor_calm[2]) * flare,
-            ),
-            dtype=np.float32,
-        )
-
-        # Ultra-tight micro-glow around the live cursor dot on obsidian dark displays
-        if not th.is_light:
-            glow_rgb = np.array(th.cursor_glow, dtype=np.float32)
-            glow_a = 0.10 + 0.22 * flare
-            for ny, nx in ((iy - 1, ix), (iy + 1, ix), (iy, ix + 1)):
-                if 0 <= ny < height and 0 <= nx < width:
-                    self._work[ny, nx] = np.maximum(self._work[ny, nx], glow_rgb * glow_a)
-
-        self._work[iy, ix] = head_rgb
-
-    def _draw_telemetry_badge(self, width: int, height: int, alpha: float) -> None:
-        th = self._theme
-        mag_str = self._badge_mag_str
-        region = self._badge_region if self._badge_full else ''
-
-        bx = 1
-        by = 1 if self._badge_full else 0
-
-        full_text = f'{mag_str} {region}' if region else mag_str
-        text_w = _measure_compact_text(full_text)
-        # Drop region if it would overflow the display width
-        if region and bx + text_w >= width - 1:
-            region = ''
-            full_text = mag_str
-            text_w = _measure_compact_text(full_text)
-
-        if text_w <= 0 or bx + text_w > width:
+        # Segment vector from pivot fulcrum (x_pivot, y_mid) -> stylus nib (x_nib, y_mid + tip_disp)
+        dx = float(self._x_nib) - self._x_pivot
+        dy = self._tip_disp
+        seg_len = math.hypot(dx, dy)
+        if seg_len < 1e-4:
             return
+        ux = np.float32(dx / seg_len)
+        uy = np.float32(dy / seg_len)
+        seg_len_f = np.float32(seg_len)
 
-        # Clean 1px matte padding backdrop strictly behind the glyphs so labels stay crisp
-        # even if Track 0 has an upward peak passing underneath.
-        pad_x0 = max(0, bx - 1)
-        pad_x1 = min(width, bx + text_w + 1)
-        pad_y0 = max(0, by - 1)
-        pad_y1 = min(height, by + 6)
+        # Signed projection along the arm axis (positive toward nib, negative into counterweight)
+        proj = rx * ux + ry * uy
 
-        bg_col = np.array(th.bg, dtype=np.float32)
-        self._work[pad_y0:pad_y1, pad_x0:pad_x1] = (
-            self._work[pad_y0:pad_y1, pad_x0:pad_x1] * (1.0 - alpha) + bg_col * alpha
+        # 1. Counterweight stub extending behind pivot along (-ux, -uy) in opposite vertical motion
+        tail_len_f = np.float32(self._tail_len)
+        p_tail = np.clip(proj, -tail_len_f, np.float32(0.0))
+        d_tail = np.hypot(rx - p_tail * ux, ry - p_tail * uy)
+        u_tail = (-p_tail) / tail_len_f
+        # Sleek shaft with subtle machined balance-weight flare at the very end
+        r_tail = (
+            np.float32(0.32 if self._is_small else 0.36)
+            + np.float32(0.16) * (u_tail * u_tail)
+        )
+        tail_a = np.power(
+            np.clip(
+                (r_tail + np.float32(0.46) - d_tail) / np.float32(0.62),
+                np.float32(0.0),
+                np.float32(1.0),
+            ),
+            np.float32(0.85),
+        )
+        tail_col = (
+            self._tail_base_rgb * (np.float32(1.0) - u_tail[..., None])
+            + self._tail_tip_rgb * u_tail[..., None]
+        )
+        ta = tail_a[..., None]
+        dst[:] = dst * (np.float32(1.0) - ta) + tail_col * ta
+
+        # 2. Long sleek tapered geometric stylus arm (pivot -> nib) with silky sub-pixel AA
+        p_arm = np.clip(proj, np.float32(0.0), seg_len_f)
+        d_arm = np.hypot(rx - p_arm * ux, ry - p_arm * uy)
+        t_arm = p_arm / seg_len_f
+        # Crisp 1px when horizontal (r + 0.44 < 1.0), perceptually smooth taper when angled
+        r_pivot_end = np.float32(0.42 if self._is_small else 0.54)
+        r_nib_end = np.float32(0.24 if self._is_small else 0.28)
+        r_arm = r_pivot_end * (np.float32(1.0) - t_arm) + r_nib_end * t_arm
+        arm_a = np.power(
+            np.clip(
+                (r_arm + np.float32(0.44) - d_arm) / np.float32(0.62),
+                np.float32(0.0),
+                np.float32(1.0),
+            ),
+            np.float32(0.85),
+        )
+        arm_col = (
+            self._arm_base_rgb * (np.float32(1.0) - t_arm[..., None])
+            + self._arm_tip_rgb * t_arm[..., None]
+        )
+        aa = arm_a[..., None]
+        dst[:] = dst * (np.float32(1.0) - aa) + arm_col * aa
+
+        # 3. Stark minimalist Braun circular pivot fulcrum with tiny dark center axle pin
+        ca = self._pivot_clear_a[..., None]
+        dst[:] = dst * (np.float32(1.0) - ca) + self._pivot_pin_rgb * ca
+
+        ra = self._pivot_ring_a[..., None]
+        dst[:] = dst * (np.float32(1.0) - ra) + self._pivot_ring_rgb * ra
+
+    def _draw_nib(self, height: int) -> None:
+        """Render the glowing incandescent contact nib at (x_nib, y_tip)."""
+        ix = self._x_nib
+        y_tip = max(0.0, min(float(height - 1), self._y_mid + self._tip_disp))
+        iy = int(round(y_tip))
+        heat = self._tip_heat
+
+        nib_col = (
+            self._nib_calm_rgb * np.float32(1.0 - heat)
+            + self._nib_hot_rgb * np.float32(heat)
         )
 
-        mag_col = np.array(self._badge_mag_color(self._badge_mag), dtype=np.float32)
-        lbl_col = np.array(th.badge_label, dtype=np.float32)
+        # Tight, warm contact glow around the active nib (dark obsidian theme)
+        if not self._theme.is_light:
+            glow_a = np.float32(0.16 + 0.30 * heat)
+            # Subtle sub-pixel vertical split bias toward actual fractional y_tip
+            frac = y_tip - float(iy)
+            for dy, dx, weight in (
+                (-1, 0, max(0.25, 0.55 - frac * 0.7)),
+                (1, 0, max(0.25, 0.55 + frac * 0.7)),
+                (0, -1, 0.45),
+                (0, 1, 0.55),
+            ):
+                ny = iy + dy
+                nx = ix + dx
+                if 0 <= ny < height and 0 <= nx < int(self._width):
+                    self._work[ny, nx] = np.maximum(
+                        self._work[ny, nx],
+                        self._nib_glow_rgb * (glow_a * np.float32(weight)),
+                    )
 
-        cursor = self._draw_compact_text(mag_str, bx, by, mag_col, alpha, width, height)
-        if region:
-            # 2px extra space after trailing 1px glyph gap = crisp 3px word gap
-            self._draw_compact_text(region, cursor + 2, by, lbl_col, alpha, width, height)
-
-    def _draw_compact_text(
-        self,
-        text: str,
-        x: int,
-        y: int,
-        color: NDArray[np.float32],
-        alpha: float,
-        width: int,
-        height: int,
-    ) -> int:
-        cursor = x
-        inv_a = 1.0 - alpha
-        for ch in text:
-            if ch == '.':
-                px, py = cursor, y + 4
-                if 0 <= px < width and 0 <= py < height:
-                    self._work[py, px] = self._work[py, px] * inv_a + color * alpha
-                cursor += 2
-                continue
-            if ch == ' ':
-                cursor += 2
-                continue
-            pattern = FONT_3X5.get(ch.upper())
-            if pattern is None:
-                continue
-            for dy, row in enumerate(pattern):
-                py = y + dy
-                if py < 0 or py >= height:
-                    continue
-                for dx, px_on in enumerate(row):
-                    if px_on:
-                        px = cursor + dx
-                        if 0 <= px < width:
-                            self._work[py, px] = self._work[py, px] * inv_a + color * alpha
-            cursor += 4
-        return cursor
+        # Incandescent crisp contact point directly on top of the active column
+        self._work[iy, ix] = nib_col
