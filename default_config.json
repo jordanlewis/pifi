@@ -695,6 +695,18 @@
 
             "purkinje": {},
 
+            "road_trip": {
+
+                // Optional, float, default: 1.0. Multiplier for how fast the vehicle drives.
+                "drive_speed": 1.0,
+
+                // Optional, float, default: 15.0. Seconds spent driving through each landscape biome.
+                "biome_duration": 15.0,
+
+                // Optional, float, default: 0.033. How long to sleep between ticks, in seconds.
+                "tick_sleep": 0.033,
+            },
+
             "self_healing_squares": {
 
                 // Optional, float, default: 0.03. Tick sleep time.
