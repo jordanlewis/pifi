@@ -16,12 +16,17 @@ def _smoothstep(edge0: float, edge1: float, x: float) -> float:
 
 
 def _lerp_rgb(
-    c0: tuple[float, float, float] | np.ndarray,
-    c1: tuple[float, float, float] | np.ndarray,
+    c0: tuple[float, float, float],
+    c1: tuple[float, float, float],
     t: float,
-) -> np.ndarray:
-    u = max(0.0, min(1.0, t))
-    return np.array(c0, dtype=np.float64) * (1.0 - u) + np.array(c1, dtype=np.float64) * u
+) -> tuple[float, float, float]:
+    u = 0.0 if t <= 0.0 else (1.0 if t >= 1.0 else t)
+    inv = 1.0 - u
+    return (
+        c0[0] * inv + c1[0] * u,
+        c0[1] * inv + c1[1] * u,
+        c0[2] * inv + c1[2] * u,
+    )
 
 
 def _cubic_bezier(
@@ -295,6 +300,59 @@ class Bonsai(Screensaver):
         (4.00, (18.0, 26.0, 68.0), (74.0, 46.0, 88.0), (192.0, 102.0, 98.0), 0.16, 0.85, 0.06, (255.0, 212.0, 162.0)),
     ]
 
+    # Hoisted float32 color constants (zero per-frame np.array allocations!)
+    _SUN_ADD_F32 = np.array([35.0, 30.0, 18.0], dtype=np.float32)
+    _MOON_HALO_F32 = np.array([156.0, 188.0, 248.0], dtype=np.float32)
+    _MOON_COL_F32 = np.array([252.0, 250.0, 236.0], dtype=np.float32)
+    _MIST_REBIRTH_F32 = np.array([235.0, 174.0, 146.0], dtype=np.float32)
+    _WILLOW_SPR_TOP_F32 = np.array([108.0, 184.0, 68.0], dtype=np.float32)
+    _WILLOW_SPR_TIP_F32 = np.array([204.0, 244.0, 126.0], dtype=np.float32)
+    _WILLOW_SUM_TOP_F32 = np.array([44.0, 134.0, 64.0], dtype=np.float32)
+    _WILLOW_SUM_TIP_F32 = np.array([138.0, 224.0, 108.0], dtype=np.float32)
+    _WILLOW_AUT_TOP_F32 = np.array([206.0, 146.0, 32.0], dtype=np.float32)
+    _WILLOW_AUT_TIP_F32 = np.array([255.0, 226.0, 96.0], dtype=np.float32)
+    _WIST_TOP_F32 = np.array([124.0, 62.0, 198.0], dtype=np.float32)
+    _WIST_MID_F32 = np.array([186.0, 128.0, 252.0], dtype=np.float32)
+    _WIST_TIP_F32 = np.array([242.0, 224.0, 255.0], dtype=np.float32)
+    _SNOW_THICK_MOON_F32 = np.array([244.0, 249.0, 255.0], dtype=np.float32)
+    _SNOW_THICK_DAY_F32 = np.array([250.0, 236.0, 238.0], dtype=np.float32)
+    _BARK_NIGHT_DARK_F32 = np.array([8.0, 12.0, 26.0], dtype=np.float32)
+    _BARK_MOON_RIM_F32 = np.array([78.0, 96.0, 134.0], dtype=np.float32)
+    _PINE_NIGHT_F32 = np.array([12.0, 28.0, 42.0], dtype=np.float32)
+    _DISSOLVE_GLOW_F32 = np.array([255.0, 214.0, 122.0], dtype=np.float32)
+    _CONE_COL_F32 = np.array([218.0, 152.0, 56.0], dtype=np.float32)
+    _POT_NIGHT_DARK_F32 = np.array([8.0, 14.0, 28.0], dtype=np.float32)
+    _POT_NIGHT_BASE_F32 = np.array([12.0, 20.0, 38.0], dtype=np.float32)
+    _ZEN_ROCK_F32 = np.array([112.0, 116.0, 124.0], dtype=np.float32)
+    _GRAIN_TOP_W_F32 = np.array([0.85, 0.55, 0.35], dtype=np.float32)
+    _GRAIN_FRONT_W_F32 = np.array([0.55, 0.35, 0.22], dtype=np.float32)
+    _UNIT_LINSPACE: list[np.ndarray] = [
+        np.linspace(0.0, 1.0, k, dtype=np.float32) if k > 1 else np.zeros(1, dtype=np.float32)
+        for k in range(48)
+    ]
+
+    # Pre-converted float32 palettes for species & pot glazes (indexed identically to _SPECIES / _POT_GLAZES)
+    _POT_GLAZES_F32: list[dict[str, np.ndarray]] = [
+        {k: np.array(v, dtype=np.float32) for k, v in g.items() if k != 'name'}
+        for g in _POT_GLAZES
+    ]
+    _SPECIES_F32: list[dict[str, np.ndarray]] = [
+        {
+            'bark_dark': np.array(s['bark_dark'], dtype=np.float32),
+            'bark_mid': np.array(s['bark_mid'], dtype=np.float32),
+            'bark_light': np.array(s['bark_light'], dtype=np.float32),
+            'spring_dark': np.array(s['spring_dark'], dtype=np.float32),
+            'spring_mid': np.array(s['spring_mid'], dtype=np.float32),
+            'spring_light': np.array(s['spring_light'], dtype=np.float32),
+            'spring_accent': np.array(s['spring_accent'], dtype=np.float32),
+            'summer_dark': np.array(s['summer_dark'], dtype=np.float32),
+            'summer_mid': np.array(s['summer_mid'], dtype=np.float32),
+            'summer_light': np.array(s['summer_light'], dtype=np.float32),
+            'autumn_pal': np.array(s['autumn_pal'], dtype=np.float32),
+        }
+        for s in _SPECIES
+    ]
+
     def __init__(self, led_frame_player=None):
         super().__init__(led_frame_player)
         self.__dt = 0.033
@@ -305,6 +363,8 @@ class Bonsai(Screensaver):
         w, h = self._width, self._height
         self.__w = w
         self.__h = h
+        self.__hw = h * w
+        self.__w3 = w * 3
         self.__sx = w / 64.0
         self.__sy = h / 32.0
 
@@ -330,10 +390,56 @@ class Bonsai(Screensaver):
         # Layout vertical anchors calibrated for crisp pixel art at 64x32 and 32x16
         self.__table_y = h - 5 if h >= 28 else (h - 3 if h >= 18 else h - 2)
         self.__horizon_y = self.__table_y
+        hy = self.__horizon_y
 
-        # Precompute coordinate grids for fast vectorized sky/celestial/cloud/mountain passes
-        self.__gy, self.__gx = np.mgrid[0:h, 0:w].astype(np.float64)
-        self.__y_frac = np.linspace(0.0, 1.0, max(1, self.__horizon_y), dtype=np.float64)[:, np.newaxis]
+        # Precompute float32 1D & 2D coordinate grids + sky gradient weight matrix
+        self.__gx_1d = np.arange(w, dtype=np.float32)
+        self.__gy_1d = np.arange(max(1, hy), dtype=np.float32)
+        gy_2d, gx_2d = np.mgrid[0:h, 0:w]
+        self.__gy = gy_2d.astype(np.float32)
+        self.__gx = gx_2d.astype(np.float32)
+
+        t_sky = np.linspace(0.0, 1.0, max(1, hy), dtype=np.float32)
+        upper = np.clip(t_sky / np.float32(0.56), np.float32(0.0), np.float32(1.0))
+        lower = np.clip((t_sky - np.float32(0.56)) / np.float32(0.44), np.float32(0.0), np.float32(1.0))
+        is_up = t_sky <= np.float32(0.56)
+        self.__sky_weights = np.zeros((max(1, hy), 3), dtype=np.float32)
+        self.__sky_weights[:, 0] = np.where(is_up, np.float32(1.0) - upper, np.float32(0.0))
+        self.__sky_weights[:, 1] = np.where(is_up, upper, np.float32(1.0) - lower)
+        self.__sky_weights[:, 2] = np.where(is_up, np.float32(0.0), lower)
+        self.__sky_3x3 = np.empty((3, 3), dtype=np.float32)
+
+        # Reusable small float32 scratch vectors (avoiding per-frame np.array calls)
+        self.__v3_a = np.empty(3, dtype=np.float32)
+        self.__v3_b = np.empty(3, dtype=np.float32)
+        self.__v3_c = np.empty(3, dtype=np.float32)
+        self.__v3_d = np.empty(3, dtype=np.float32)
+        self.__v3_e = np.empty(3, dtype=np.float32)
+        self.__v3_horizon = np.empty(3, dtype=np.float32)
+        self.__v3_sun = np.empty(3, dtype=np.float32)
+
+        # Reusable scratch buffers for vectorized bilinear subpixel splatting
+        self.__sp_idx = np.empty(0, dtype=np.intp)
+        self.__sp_w = np.empty(0, dtype=np.float64)
+        self.__sp_buf = np.empty(0, dtype=np.float64)
+        self.__sp_gw = np.empty(0, dtype=np.float64)
+
+        # Slow-drift render caches (invalidated on tree rebirth / mode / threshold drift)
+        self.__sky_cache_key: tuple[str, float, float] | None = None
+        self.__sky_cache_rows: np.ndarray | None = None
+        self.__sky_cache_below: np.ndarray | None = None
+        self.__sun_cache: tuple[float, float, int, int, int, int, np.ndarray, int, int, int, int, np.ndarray] | None = None
+        self.__moon_cache: tuple[float, float, int, int, int, int, np.ndarray, int, int, int, int, np.ndarray] | None = None
+        self.__mtn_cache_key: tuple[str, float] | None = None
+        self.__mtn_cache_rgb: np.ndarray | None = None
+        self.__toko_cache_key: tuple[str, float] | None = None
+        self.__toko_cache_rows: np.ndarray | None = None
+        self.__pot_cache_key: tuple[str, float, float] | None = None
+        self.__pot_cache_all: np.ndarray | None = None
+        self.__cliff_cache_key: tuple[str, float] | None = None
+        self.__cliff_cache_all: np.ndarray | None = None
+        self.__wood_cache_key: tuple[str, float, float] | None = None
+        self.__wood_cache_rgb: np.ndarray | None = None
 
         # Build well-spaced twinkling starfield
         self.__stars: list[dict[str, Any]] = []
@@ -345,9 +451,13 @@ class Bonsai(Screensaver):
         self.__clouds: list[dict[str, Any]] = []
         self.__build_clouds()
 
-        # Reusable float canvas buffer & snow grid
-        self.__canvas = np.zeros((h, w, 3), dtype=np.float64)
-        self.__snow_grid = np.zeros((h, w), dtype=np.float64)
+        # Reusable float32 canvas buffer (+ flat 2D view & zero-copy memoryview) & snow grid
+        self.__canvas = np.zeros((h, w, 3), dtype=np.float32)
+        self.__canvas_2d = self.__canvas.reshape(-1, 3)
+        self.__canvas_mv: Any = memoryview(self.__canvas.ravel())
+        self.__snow_grid = np.zeros((h, w), dtype=np.float32)
+        self.__snow_grid_flat = self.__snow_grid.ravel()
+        self.__has_snow = False
 
         # Dynamic particle pools
         self.__petals: list[dict[str, Any]] = []
@@ -413,27 +523,84 @@ class Bonsai(Screensaver):
                 'speed': random.uniform(1.2, 3.2),
             })
 
+        n_st = len(self.__stars)
+        self.__star_flat = np.empty(n_st, dtype=np.intp)
+        self.__star_speed = np.empty(n_st, dtype=np.float32)
+        self.__star_phase = np.empty(n_st, dtype=np.float32)
+        self.__star_base_rgb = np.empty((n_st, 3), dtype=np.float32)
+        for i, st in enumerate(self.__stars):
+            self.__star_flat[i] = st['y'] * w + st['x']
+            self.__star_speed[i] = st['speed']
+            self.__star_phase[i] = st['phase']
+            bb = st['base_b']
+            r, g, b = st['color']
+            self.__star_base_rgb[i, 0] = r * bb
+            self.__star_base_rgb[i, 1] = g * bb
+            self.__star_base_rgb[i, 2] = b * bb
+
     def __build_clouds(self):
         w = self.__w
-        sky_h = max(4, self.__horizon_y)
+        hy = self.__horizon_y
+        sky_h = max(4, hy)
+        gy1 = self.__gy_1d
         n_clouds = 4 if w >= 48 else 2
+        n_ph = 8
         for i in range(n_clouds):
+            cx = (w / n_clouds) * i + random.uniform(0.0, w / n_clouds)
+            cy = random.uniform(max(1.5, sky_h * 0.14), max(3.0, sky_h * 0.44))
+            rx = random.uniform(5.2, 9.5) * self.__sx
+            ry = random.uniform(1.1, 2.0) * self.__sy
+            vx = random.uniform(0.45, 1.05) * self.__sx
+            c_alpha = random.uniform(0.32, 0.56)
+
+            # Pre-rasterize 8 sub-pixel horizontal phases (0.125 px precision, max err < 0.5/255!)
+            rx_s = rx if rx > 1.0 else 1.0
+            ry_s = ry if ry > 0.8 else 0.8
+            y0 = max(0, int(math.floor(cy - 1.45 * ry_s)))
+            y1 = min(hy, int(math.ceil(cy + 0.95 * ry_s)) + 1)
+            dx_lo = int(math.floor(-1.45 * rx_s))
+            dx_hi = int(math.ceil(1.70 * rx_s))
+            sw = dx_hi - dx_lo + 1
+
+            inv_a_phases: list[np.ndarray] = []
+            ath_phases: list[np.ndarray] = []
+            if y1 > y0 and sw > 0:
+                dy = (gy1[y0:y1] - np.float32(cy)) * np.float32(1.0 / ry_s)
+                dy_s = np.where(dy > np.float32(0.0), dy * np.float32(1.55), dy)
+                ey1 = np.exp(dy_s * dy_s * np.float32(-1.35))[:, np.newaxis]
+                ey2 = (np.exp((dy_s + np.float32(0.12)) ** 2 * np.float32(-1.8)) * np.float32(0.72))[:, np.newaxis]
+                top_hi = np.clip(np.float32(0.82) - dy * np.float32(0.18), np.float32(0.58), np.float32(1.08))[:, np.newaxis]
+                offsets = np.arange(dx_lo, dx_hi + 1, dtype=np.float32)
+                inv_rx = np.float32(1.0 / rx_s)
+                for p in range(n_ph):
+                    dx = (offsets - np.float32(p / float(n_ph))) * inv_rx
+                    p1 = ey1 * np.exp(dx * dx * np.float32(-1.35))[np.newaxis, :]
+                    p2 = ey2 * np.exp((dx - np.float32(0.45)) ** 2 * np.float32(-1.6))[np.newaxis, :]
+                    alpha = np.clip((p1 + p2 - np.float32(0.18)) * np.float32(c_alpha), np.float32(0.0), np.float32(0.62))
+                    inv_a_phases.append((np.float32(1.0) - alpha)[:, :, np.newaxis].copy())
+                    ath_phases.append((alpha * top_hi)[:, :, np.newaxis].copy())
+
             self.__clouds.append({
-                'x': (w / n_clouds) * i + random.uniform(0.0, w / n_clouds),
-                'y': random.uniform(max(1.5, sky_h * 0.14), max(3.0, sky_h * 0.44)),
-                'rx': random.uniform(5.2, 9.5) * self.__sx,
-                'ry': random.uniform(1.1, 2.0) * self.__sy,
-                'vx': random.uniform(0.45, 1.05) * self.__sx,
-                'alpha': random.uniform(0.32, 0.56),
+                'x': cx,
+                'y': cy,
+                'rx': rx,
+                'ry': ry,
+                'vx': vx,
+                'alpha': c_alpha,
+                'y0': y0,
+                'y1': y1,
+                'dx_lo': dx_lo,
+                'sw': sw,
+                'inv_a': inv_a_phases,
+                'ath': ath_phases,
             })
 
     def __build_mountains(self, sweep_dir: int):
         """Build gentle two-layer distant mountain silhouettes balanced against the bonsai."""
-        w, h = self.__w, self.__h
+        w = self.__w
         hy = self.__horizon_y
-        self.__far_mtn_mask = np.zeros((h, w), dtype=bool)
-        self.__near_mtn_mask = np.zeros((h, w), dtype=bool)
-        self.__mtn_haze = np.zeros((h, w), dtype=np.float64)
+        far_mask = np.zeros((hy, w), dtype=bool)
+        near_mask = np.zeros((hy, w), dtype=bool)
 
         # Place a serene iconic distant peak (Fuji-inspired gentle cone) on the open side
         fuji_nx = 0.74 if sweep_dir > 0 else 0.26
@@ -451,7 +618,7 @@ class Bonsai(Screensaver):
             undul = 0.04 * math.sin(nx * 10.5 + p_off)
             far_elev = (0.10 + fuji_cone + side_peak + undul) * hy
             far_top = max(3, min(hy, int(round(hy - far_elev))))
-            self.__far_mtn_mask[far_top:hy, x] = True
+            far_mask[far_top:hy, x] = True
 
             # Near rolling misty foothill
             near_elev = (
@@ -461,10 +628,29 @@ class Bonsai(Screensaver):
                 + 0.025 * math.cos(nx * 13.0 + p_off * 0.7)
             ) * hy
             near_top = max(far_top + 1, min(hy, int(round(hy - near_elev))))
-            self.__near_mtn_mask[near_top:hy, x] = True
+            near_mask[near_top:hy, x] = True
 
-            for y in range(far_top, hy):
-                self.__mtn_haze[y, x] = max(0.0, (y - (hy - 6.0 * self.__sy)) / max(1.0, 6.0 * self.__sy))
+        # Precompute combined disjoint flat pixel indices & per-row haze weights (near overwrites far)
+        far_only = far_mask & (~near_mask)
+        fy, fx = np.where(far_only)
+        self.__far_mtn_flat = (fy * w + fx).astype(np.intp)
+        self.__far_mtn_y = fy.astype(np.intp)
+
+        ny, nx_i = np.where(near_mask)
+        self.__near_mtn_flat = (ny * w + nx_i).astype(np.intp)
+        self.__near_mtn_y = ny.astype(np.intp)
+
+        self.__mtn_all_flat = np.concatenate((self.__far_mtn_flat, self.__near_mtn_flat))
+        self.__mtn_n_far = len(self.__far_mtn_flat)
+
+        haze_row = np.maximum(
+            np.float32(0.0),
+            (np.arange(hy, dtype=np.float32) - np.float32(hy - 6.0 * self.__sy)) / np.float32(max(1.0, 6.0 * self.__sy)),
+        )
+        self.__far_haze_row = (haze_row * np.float32(0.55))[:, np.newaxis]
+        self.__far_inv_row = np.float32(1.0) - self.__far_haze_row
+        self.__near_haze_row = (haze_row * np.float32(0.48))[:, np.newaxis]
+        self.__near_inv_row = np.float32(1.0) - self.__near_haze_row
 
     # ------------------------------------------------------------------
     # PROCEDURAL BONSAI GENERATOR (POT, STAGE, GNARLED TREE, PADS)
@@ -493,7 +679,9 @@ class Bonsai(Screensaver):
         self.__tree_count += 1
 
         self.__species = self.__pick_next_species()
+        self.__species_f32 = self._SPECIES_F32[self.__last_species_idx]
         self.__glaze = self.__pick_next_glaze()
+        self.__glaze_f32 = self._POT_GLAZES_F32[self.__last_glaze_idx]
 
         # Alternate or randomize sweep direction so composition stays fresh
         if self.__last_sweep_dir == 0:
@@ -543,8 +731,18 @@ class Bonsai(Screensaver):
         # Generate gnarled trunk + recursive branches + foliage pads
         self.__build_procedural_tree()
 
+        # Reset per-tree render caches cleanly
+        self.__sun_cache = None
+        self.__moon_cache = None
+        self.__mtn_cache_key = None
+        self.__toko_cache_key = None
+        self.__cliff_cache_key = None
+        self.__pot_cache_key = None
+        self.__wood_cache_key = None
+
         # Reset surface accumulations & seasonal particles cleanly
         self.__snow_grid[:] = 0.0
+        self.__has_snow = False
         self.__petals = []
         self.__settled_petals = []
         self.__autumn_leaves = []
@@ -559,12 +757,19 @@ class Bonsai(Screensaver):
             for _ in range(7 if w >= 48 else 3):
                 self.__spawn_petal(pre_scatter=True)
 
-        # Subtle woodgrain noise for tokonoma table
+        # Subtle woodgrain noise for tokonoma table (pre-multiplied by channel weights!)
         rng_g = random.Random(self.__tree_count * 919 + 17)
-        self.__wood_grain = np.array(
+        wood_grain = np.array(
             [[rng_g.uniform(-7.0, 7.0) for _ in range(w)] for _ in range(max(1, h - table_y))],
-            dtype=np.float64,
+            dtype=np.float32,
         )
+        self.__wood_grain_top = wood_grain[0, :, np.newaxis] * self._GRAIN_TOP_W_F32
+        self.__wood_grain_front = wood_grain[min(1, wood_grain.shape[0] - 1), :, np.newaxis] * self._GRAIN_FRONT_W_F32
+        self.__pot_shadow_s0 = max(0, self.__pot_cx - self.__pot_hw)
+        self.__pot_shadow_s1 = min(w, self.__pot_cx + self.__pot_hw + 1)
+        self.__leg_l = max(2, int(round(w * 0.09)))
+        self.__leg_r = min(w - 3, int(round(w * 0.91)))
+        self.__leg_w = 2 if w >= 48 else 1
 
     def __build_stage_and_pot_masks(self):
         """Precompute pixel geometry for the stage (tokonoma or cliff), ceramic pot, moss, and resting surfaces."""
@@ -579,7 +784,7 @@ class Bonsai(Screensaver):
         self.__stage_top_y = np.full(w, h + 4, dtype=np.int32)
         self.__cliff_mask = np.zeros((h, w), dtype=bool)
         self.__cliff_moss_mask = np.zeros((h, w), dtype=bool)
-        self.__cliff_strata = np.zeros((h, w), dtype=np.float64)
+        self.__cliff_strata = np.zeros((h, w), dtype=np.float32)
 
         if self.__stage == 'tokonoma':
             self.__stage_top_y[:] = ty
@@ -616,11 +821,39 @@ class Bonsai(Screensaver):
                         if top_y + 1 < h and rng.random() < 0.45:
                             self.__cliff_moss_mask[top_y + 1, x] = True
 
-        # 2. Handcrafted ceramic bonsai pot pixels: (x, y, role)
-        # Roles: 'rim', 'under_rim', 'belly', 'foot', 'soil', 'moss', 'rock'
+            # Precompute cliff mist phase grids and flat rock/moss raster arrays
+            cy0 = max(0, ty - 2)
+            self.__cliff_y0 = cy0
+            gx_b = self.__gx[cy0:h, :]
+            gy_b = self.__gy[cy0:h, :]
+            self.__cliff_p1 = (gx_b * np.float32(0.16) + gy_b * np.float32(0.55)).astype(np.float32)
+            self.__cliff_p2 = (gx_b * np.float32(0.27) - gy_b * np.float32(0.35)).astype(np.float32)
+            depth_b = np.clip((gy_b - np.float32(ty - 2)) / np.float32(max(1.0, float(h - ty + 2))), np.float32(0.0), np.float32(1.0))
+            self.__cliff_mist_base_a = (np.float32(0.36) + np.float32(0.48) * depth_b).astype(np.float32)
+
+            rock_only = self.__cliff_mask & (~self.__cliff_moss_mask)
+            ry_c, rx_c = np.where(rock_only)
+            self.__cliff_rock_flat = (ry_c * w + rx_c).astype(np.intp)
+            self.__cliff_rock_strata = self.__cliff_strata[rock_only][:, np.newaxis].astype(np.float32)
+            self.__cliff_rock_inv = np.float32(1.0) - self.__cliff_rock_strata
+
+            my_c, mx_c = np.where(self.__cliff_moss_mask)
+            self.__cliff_moss_flat = (my_c * w + mx_c).astype(np.intp)
+            self.__cliff_moss_scale = (np.float32(0.72) + np.float32(0.38) * self.__cliff_strata[self.__cliff_moss_mask])[:, np.newaxis].astype(np.float32)
+            self.__cliff_all_flat = np.concatenate((self.__cliff_rock_flat, self.__cliff_moss_flat))
+            self.__cliff_n_rock = len(self.__cliff_rock_flat)
+
+        # 2. Handcrafted ceramic bonsai pot pixels: (x, y, role, u)
         self.__pot_pixels: list[tuple[int, int, str, float]] = []
         self.__pot_mask = np.zeros((h, w), dtype=bool)
         self.__pot_top_y = np.full(w, h + 4, dtype=np.int32)
+
+        body_flat_l: list[int] = []
+        body_u_l: list[float] = []
+        body_spec_l: list[float] = []
+        body_scale_l: list[float] = []
+        body_amb_l: list[float] = []
+        foot_flat_l: list[int] = []
 
         for row_i in range(ph):
             y = rim_y + row_i
@@ -629,15 +862,19 @@ class Bonsai(Screensaver):
             if row_i == 0:
                 hw = phw
                 role = 'rim'
+                sp_m, r_sc, a_sc = 0.72, 1.14, 0.55
             elif row_i == 1 and ph >= 4:
                 hw = max(2, phw - 1)
                 role = 'under_rim'
+                sp_m, r_sc, a_sc = 0.52, 0.62, 0.0
             elif row_i == ph - 1:
                 hw = max(2, phw - (2 if ph >= 4 else 1))
                 role = 'belly'
+                sp_m, r_sc, a_sc = 0.52, 1.0, 0.35
             else:
                 hw = max(2, phw - 1)
                 role = 'belly'
+                sp_m, r_sc, a_sc = 0.52, 1.0, 0.35
 
             for x in range(max(0, pcx - hw), min(w, pcx + hw + 1)):
                 u = (x - pcx) / max(1.0, float(hw))  # -1..+1 across pot face
@@ -645,6 +882,11 @@ class Bonsai(Screensaver):
                 self.__pot_mask[y, x] = True
                 if y < self.__pot_top_y[x]:
                     self.__pot_top_y[x] = y
+                body_flat_l.append(y * w + x)
+                body_u_l.append(u)
+                body_spec_l.append(sp_m)
+                body_scale_l.append(r_sc)
+                body_amb_l.append(a_sc)
 
         # Ceramic pot feet resting on table_y
         if 0 <= ty < h:
@@ -657,10 +899,22 @@ class Bonsai(Screensaver):
                     if 0 <= fx < w:
                         self.__pot_pixels.append((fx, ty, 'foot', side * 0.6))
                         self.__pot_mask[ty, fx] = True
+                        foot_flat_l.append(ty * w + fx)
+
+        self.__pot_body_flat = np.array(body_flat_l, dtype=np.intp)
+        pot_u = np.array(body_u_l, dtype=np.float32)
+        self.__pot_u = pot_u
+        self.__pot_u2_base = (np.float32(0.54) - (pot_u * pot_u) * np.float32(0.32)).astype(np.float32)
+        self.__pot_spec_mult = np.array(body_spec_l, dtype=np.float32)
+        self.__pot_role_scale = np.array(body_scale_l, dtype=np.float32)[:, np.newaxis]
+        self.__pot_amb_scale = np.array(body_amb_l, dtype=np.float32)[:, np.newaxis]
+        self.__pot_foot_flat = np.array(foot_flat_l, dtype=np.intp)
 
         # Lush domed moss mound & tiny suiseki viewing stone crowning the pot rim
         moss_hw = max(2, phw - 2)
         self.__moss_pixels: list[tuple[int, int, float, float]] = []
+        moss_flat_l: list[int] = []
+        moss_scale_l: list[float] = []
         rng_m = random.Random(self.__tree_count * 733 + 11)
         for x in range(max(0, pcx - moss_hw), min(w, pcx + moss_hw + 1)):
             frac = abs(x - pcx) / max(1.0, float(moss_hw))
@@ -670,18 +924,45 @@ class Bonsai(Screensaver):
                 if 0 <= my < h:
                     # Slight crown shading
                     shade = (1.0 - frac * 0.45) * (1.0 if dy == dome_h else 0.55)
-                    self.__moss_pixels.append((x, my, shade, rng_m.uniform(-0.12, 0.12)))
+                    jit = rng_m.uniform(-0.12, 0.12)
+                    self.__moss_pixels.append((x, my, shade, jit))
+                    moss_flat_l.append(my * w + x)
+                    moss_scale_l.append(max(0.35, min(1.22, 0.55 + shade * 0.55 + jit)))
                     if my < self.__pot_top_y[x]:
                         self.__pot_top_y[x] = my
+
+        self.__moss_flat = np.array(moss_flat_l, dtype=np.intp)
+        self.__moss_scale = np.array(moss_scale_l, dtype=np.float32)[:, np.newaxis]
 
         # Tiny zen viewing rock nestled on the open side of the moss
         rock_x = pcx + self.__sweep_dir * max(2, moss_hw - 2)
         rock_y = max(0, rim_y - 1)
         self.__zen_rock: list[tuple[int, int, float]] = []
+        rock_flat_l: list[int] = []
+        rock_sh_l: list[float] = []
         if 1 <= rock_x < w - 1 and h >= 24:
             self.__zen_rock.append((rock_x, rock_y, 1.0))
+            rock_flat_l.append(rock_y * w + rock_x)
+            rock_sh_l.append(1.0)
             if 0 <= rock_x + self.__sweep_dir < w:
                 self.__zen_rock.append((rock_x + self.__sweep_dir, rock_y, 0.65))
+                rock_flat_l.append(rock_y * w + rock_x + self.__sweep_dir)
+                rock_sh_l.append(0.65)
+        self.__rock_flat = np.array(rock_flat_l, dtype=np.intp)
+        if rock_sh_l:
+            self.__rock_base_rgb = np.array(rock_sh_l, dtype=np.float32)[:, np.newaxis] * self._ZEN_ROCK_F32
+        else:
+            self.__rock_base_rgb = np.empty((0, 3), dtype=np.float32)
+
+        # Plain Python int lists for ultra-fast particle collision lookups
+        self.__stage_top_y_list = [int(self.__stage_top_y[x]) for x in range(w)]
+        self.__surf_top_y_list = [min(int(self.__pot_top_y[x]), self.__stage_top_y_list[x]) for x in range(w)]
+
+        # Combined pot+moss+rock flat index array (order: moss -> rock -> body -> foot, preserving exact overwrites)
+        self.__pot_all_flat = np.concatenate((self.__moss_flat, self.__rock_flat, self.__pot_body_flat, self.__pot_foot_flat))
+        self.__pot_off_rock = len(self.__moss_flat)
+        self.__pot_off_body = self.__pot_off_rock + len(self.__rock_flat)
+        self.__pot_off_foot = self.__pot_off_body + len(self.__pot_body_flat)
 
     def __build_procedural_tree(self):
         """Generate a unique gnarled bonsai skeleton + sculpted cloud foliage pads."""
@@ -982,14 +1263,14 @@ class Bonsai(Screensaver):
             'is_crown': True,
         })
 
-        # Store finalized wood pixels as compact parallel numpy arrays for ultra-fast rendering!
+        # Store finalized wood pixels as compact parallel float32 numpy arrays for ultra-fast rendering!
         rng_bark = random.Random(self.__tree_count * 1237 + 5)
         n_wood = len(wood_map)
         self.__wood_x = np.empty(n_wood, dtype=np.int32)
         self.__wood_y = np.empty(n_wood, dtype=np.int32)
-        self.__wood_grow = np.empty(n_wood, dtype=np.float64)
-        self.__wood_shade = np.empty(n_wood, dtype=np.float64)
-        self.__wood_tex = np.empty(n_wood, dtype=np.float64)
+        self.__wood_grow = np.empty(n_wood, dtype=np.float32)
+        self.__wood_shade = np.empty(n_wood, dtype=np.float32)
+        self.__wood_tex = np.empty(n_wood, dtype=np.float32)
         self.__wood_mask = np.zeros((h, w), dtype=bool)
 
         for i, ((ix, iy), (gt, shade, _rad)) in enumerate(wood_map.items()):
@@ -999,6 +1280,9 @@ class Bonsai(Screensaver):
             self.__wood_shade[i] = shade
             self.__wood_tex[i] = rng_bark.uniform(-sp['bark_roughness'], sp['bark_roughness'])
             self.__wood_mask[iy, ix] = True
+
+        self.__wood_flat = (self.__wood_y.astype(np.intp) * w + self.__wood_x.astype(np.intp))
+        self.__wood_base_sh = (self.__wood_shade + self.__wood_tex).astype(np.float32)
 
         # 5. Populate sculpted bonsai foliage cloud pads as dense organic pixel clusters!
         # Use a pixel map so overlapping sub-pads merge seamlessly while preserving crisp 3D pad shading!
@@ -1058,20 +1342,20 @@ class Bonsai(Screensaver):
                         leaf_map[key] = (leaf_gt, shade_h, bloom_t, aut_t, drop_t, pal_idx, vj)
 
         # Ensure gnarled trunk interior peeks cleanly through lower undersides where appropriate
-        # (Keep bark visible on thick lower trunk pixels that lie near the underside of a pad!)
         n_leaves = len(leaf_map)
+        self.__n_leaves = n_leaves
         self.__leaf_x = np.empty(n_leaves, dtype=np.int32)
         self.__leaf_y = np.empty(n_leaves, dtype=np.int32)
-        self.__leaf_grow = np.empty(n_leaves, dtype=np.float64)
-        self.__leaf_shade = np.empty(n_leaves, dtype=np.float64)
-        self.__leaf_bloom = np.empty(n_leaves, dtype=np.float64)
-        self.__leaf_autumn = np.empty(n_leaves, dtype=np.float64)
-        self.__leaf_drop = np.empty(n_leaves, dtype=np.float64)
+        self.__leaf_grow = np.empty(n_leaves, dtype=np.float32)
+        self.__leaf_shade = np.empty(n_leaves, dtype=np.float32)
+        self.__leaf_bloom = np.empty(n_leaves, dtype=np.float32)
+        self.__leaf_autumn = np.empty(n_leaves, dtype=np.float32)
+        self.__leaf_drop = np.empty(n_leaves, dtype=np.float32)
         self.__leaf_pal = np.empty(n_leaves, dtype=np.int32)
-        self.__leaf_jitter = np.empty(n_leaves, dtype=np.float64)
+        self.__leaf_jitter = np.empty(n_leaves, dtype=np.float32)
         self.__leaf_is_accent = np.zeros(n_leaves, dtype=bool)
         self.__leaf_dropped = np.zeros(n_leaves, dtype=bool)
-        self.__leaf_sway_phase = np.empty(n_leaves, dtype=np.float64)
+        self.__leaf_sway_phase = np.empty(n_leaves, dtype=np.float32)
         self.__leaf_mask = np.zeros((h, w), dtype=bool)
 
         for i, ((ix, iy), (gt, sh, bt, at, dt_val, pidx, vj)) in enumerate(leaf_map.items()):
@@ -1087,6 +1371,41 @@ class Bonsai(Screensaver):
             self.__leaf_is_accent[i] = (sh > 0.72 and rng_l.random() < 0.16)
             self.__leaf_sway_phase[i] = ix * 0.24 + iy * 0.17 + rng_l.uniform(0.0, 1.5)
             self.__leaf_mask[iy, ix] = True
+
+        # Precompute exact Spring & Summer volumetric leaf RGBs, autumn shaded RGBs, and flat indices!
+        self.__leaf_flat = (self.__leaf_y.astype(np.intp) * w + self.__leaf_x.astype(np.intp))
+        lsh_all = np.clip(self.__leaf_shade + self.__leaf_jitter, np.float32(0.0), np.float32(1.0))
+        t_lo_all = (np.minimum(lsh_all, np.float32(0.52)) * np.float32(1.0 / 0.52))[:, np.newaxis]
+        t_hi_all = (np.maximum(lsh_all - np.float32(0.52), np.float32(0.0)) * np.float32(1.0 / 0.48))[:, np.newaxis]
+        sp_f = self.__species_f32
+        self.__leaf_spring_rgb = (
+            sp_f['spring_dark']
+            + (sp_f['spring_mid'] - sp_f['spring_dark']) * t_lo_all
+            + (sp_f['spring_light'] - sp_f['spring_mid']) * t_hi_all
+        ).astype(np.float32)
+        self.__leaf_summer_rgb = (
+            sp_f['summer_dark']
+            + (sp_f['summer_mid'] - sp_f['summer_dark']) * t_lo_all
+            + (sp_f['summer_light'] - sp_f['summer_mid']) * t_hi_all
+        ).astype(np.float32)
+        self.__leaf_lsh_006 = (lsh_all * np.float32(0.06))[:, np.newaxis]
+        self.__leaf_aut_off = (self.__leaf_autumn * np.float32(0.72)).astype(np.float32)
+        aut_pal_f32 = sp_f['autumn_pal']
+        self.__leaf_aut_cols = np.clip(
+            aut_pal_f32[self.__leaf_pal % len(aut_pal_f32)] * (np.float32(0.48) + np.float32(0.66) * lsh_all)[:, np.newaxis],
+            np.float32(0.0),
+            np.float32(255.0),
+        ).astype(np.float32)
+        self.__leaf_accent_idx = np.flatnonzero(self.__leaf_is_accent)
+        self.__n_dropped = 0
+        self.__active_leaf_dirty = False
+        self.__act_leaf_flat = self.__leaf_flat
+        self.__act_leaf_spring = self.__leaf_spring_rgb
+        self.__act_leaf_summer = self.__leaf_summer_rgb
+        self.__act_leaf_sway = self.__leaf_sway_phase
+        self.__act_leaf_lsh_006 = self.__leaf_lsh_006
+        self.__act_leaf_aut_off = self.__leaf_aut_off
+        self.__act_leaf_aut_cols = self.__leaf_aut_cols
 
         # 6. Special hanging elements (Weeping Willow fronds, Wisteria racemes, Black Pine cones!)
         self.__hanging_fronds: list[dict[str, Any]] = []
@@ -1154,6 +1473,39 @@ class Bonsai(Screensaver):
                             'grow_t': rng_l.uniform(0.88, 0.97),
                         })
 
+        # Pack hanging fronds & pine cones into compact float32 SoA arrays for vectorized rendering!
+        n_fr = len(self.__hanging_fronds)
+        self.__n_fronds = n_fr
+        self.__fr_x = np.array([fr['x'] for fr in self.__hanging_fronds], dtype=np.float32)
+        self.__fr_y = np.array([fr['y'] for fr in self.__hanging_fronds], dtype=np.float32)
+        self.__fr_len = np.array([fr['len'] for fr in self.__hanging_fronds], dtype=np.float32)
+        self.__fr_phase = np.array([fr['phase'] for fr in self.__hanging_fronds], dtype=np.float32)
+        self.__fr_aut = np.array([fr['autumn_t'] for fr in self.__hanging_fronds], dtype=np.float32)
+        self.__fr_drop = np.array([fr['drop_t'] for fr in self.__hanging_fronds], dtype=np.float32)
+        self.__fr_grow = np.array([fr['grow_t'] for fr in self.__hanging_fronds], dtype=np.float32)
+        if sp['hanging'] == 'willow':
+            g_full = np.clip((np.float32(1.0) - self.__fr_grow + np.float32(0.08)) * np.float32(6.0), np.float32(0.25), np.float32(1.0))
+        else:
+            g_full = np.minimum(np.float32(1.0), (np.float32(1.0) - self.__fr_grow + np.float32(0.08)) * np.float32(6.0))
+        self.__fr_len_full = (self.__fr_len * g_full).astype(np.float32)
+        self.__fr_full_steps = np.maximum(2, np.rint(self.__fr_len_full * np.float32(1.4 if sp['hanging'] == 'willow' else 1.35)).astype(np.int32))
+        self.__fr_cache_is_full = False
+        self.__fr_s_fy_full = np.empty(0, dtype=np.float32)
+        self.__fr_cache_steps: np.ndarray | None = None
+        self.__fr_s_fidx = np.empty(0, dtype=np.intp)
+        self.__fr_s_u = np.empty(0, dtype=np.float32)
+        self.__fr_s_1mu = np.empty(0, dtype=np.float32)
+        self.__fr_s_u2_sx = np.empty(0, dtype=np.float32)
+        self.__fr_s_bx = np.empty(0, dtype=np.float32)
+        self.__fr_s_by = np.empty(0, dtype=np.float32)
+        self.__fr_s_ph_u = np.empty(0, dtype=np.float32)
+        self.__fr_s_alpha = np.empty(0, dtype=np.float32)
+        self.__fr_s_base_col = np.empty((0, 3), dtype=np.float32)
+        self.__fr_s_glow_u = np.empty(0, dtype=np.float32)
+
+        self.__cone_flat = np.array([cn['y'] * w + cn['x'] for cn in self.__pine_cones], dtype=np.intp)
+        self.__cone_grow = np.array([cn['grow_t'] for cn in self.__pine_cones], dtype=np.float32)
+
         # 7. Precompute winter snow-catching surface pixels (bare branches, pine pads, pot rim, stage!)
         self.__build_snow_surface_map()
 
@@ -1172,21 +1524,22 @@ class Bonsai(Screensaver):
             solid[my, mx] = True
         # Stage top surface (wooden tokonoma table or mossy cliff)
         for x in range(w):
-            sy_top = int(self.__stage_top_y[x])
+            sy_top = self.__stage_top_y_list[x]
             if 0 <= sy_top < h:
                 solid[sy_top:, x] = True
 
         # A pixel (x, y) is a snow resting pixel if it is air (not solid) AND directly above solid!
-        # Plus allow a thin cap on horizontal limb/ledge tops
         snow_surface = np.zeros((h, w), dtype=bool)
         snow_surface[:-1, :] = (~solid[:-1, :]) & solid[1:, :]
         # Keep top border pixel clear so frame edge looks neat
         snow_surface[0, :] = False
         self.__snow_surface_mask = snow_surface
-        # Precomputed coordinate list of snow-catching cells for gentle ambient snow settling
+        # Precomputed coordinate lists of snow-catching cells for fast ambient snow settling
         ys, xs = np.where(snow_surface)
         self.__snow_cells_y = ys
         self.__snow_cells_x = xs
+        self.__snow_cells_y_list = ys.tolist()
+        self.__snow_cells_x_list = xs.tolist()
         # Distinguish branch/canopy snow vs ground/table snow so branch caps stay crisp and luminous
         self.__snow_is_tree = np.zeros((h, w), dtype=bool)
         tree_solid = self.__wood_mask | (self.__leaf_mask if self.__species['evergreen'] else np.zeros((h, w), dtype=bool))
@@ -1246,15 +1599,19 @@ class Bonsai(Screensaver):
         s_pos = self.__s_pos % 4.0 if self.__mode == 'season' else 0.0
         zenith, mid, horizon, star_vis, sun_vis, moon_vis, sun_tint = self.__sample_sky(s_pos)
 
+        # Populate reusable float32 vectors for horizon & sun_tint once per frame
+        vh = self.__v3_horizon
+        vh[0], vh[1], vh[2] = horizon[0], horizon[1], horizon[2]
+        vs = self.__v3_sun
+        vs[0], vs[1], vs[2] = sun_tint[0], sun_tint[1], sun_tint[2]
+
         # Update dynamic wind, seasonal weather, and particle systems
         self.__update_wind_and_weather(dt, s_pos)
         self.__update_clouds_and_shooting_star(dt, star_vis)
         self.__update_seasonal_particles(dt, s_pos)
 
         # --- RENDER PIPELINE (all mutations write in-place into self.__canvas!) ---
-        self.__canvas[:] = 0.0
-
-        self.__render_sky(zenith, mid, horizon)
+        self.__render_sky(zenith, mid, horizon, s_pos)
         self.__render_stars_and_shooting_star(star_vis)
         cel_x, _ = self.__render_sun_and_moon(s_pos, sun_vis, moon_vis, sun_tint)
         self.__render_clouds(horizon, sun_tint, sun_vis, moon_vis)
@@ -1264,7 +1621,7 @@ class Bonsai(Screensaver):
         # Render bonsai tree (trunk, canopy, hanging tendrils, pinecones) & pot
         light_dir_x = max(-1.0, min(1.0, (cel_x - self.__pot_cx) / max(12.0, self.__w * 0.45)))
         self.__render_pot_and_moss(horizon, sun_tint, light_dir_x, s_pos)
-        self.__render_bonsai_tree(s_pos, sun_tint, horizon, light_dir_x)
+        self.__render_bonsai_tree(s_pos, light_dir_x)
 
         # Render snow accumulation, settled petals & autumn leaf drifts
         self.__render_settled_ground_overlays(s_pos)
@@ -1275,11 +1632,12 @@ class Bonsai(Screensaver):
 
         # Soft rose-gold dawn mist veil smoothing the rebirth transition between pots/stages
         if self.__rebirth_mist > 0.01:
-            mist_rgb = np.array([235.0, 174.0, 146.0])
-            a = self.__rebirth_mist * 0.58
-            self.__canvas[:] = self.__canvas * (1.0 - a) + mist_rgb * a
+            a = np.float32(self.__rebirth_mist * 0.58)
+            self.__canvas *= (np.float32(1.0) - a)
+            self.__canvas += self._MIST_REBIRTH_F32 * a
 
-        frame = np.clip(self.__canvas, 0.0, 255.0).astype(np.uint8)
+        np.minimum(self.__canvas, np.float32(255.0), out=self.__canvas)
+        frame = self.__canvas.astype(np.uint8)
         self._led_frame_player.play_frame(frame)
 
     def __update_rebirth(self, dt: float):
@@ -1297,12 +1655,18 @@ class Bonsai(Screensaver):
         if frac < 0.34:
             u = frac / 0.34
             self.__rebirth_dissolve = u
-            self.__snow_grid *= max(0.0, 1.0 - dt * 2.8)
+            if self.__has_snow:
+                self.__snow_grid *= np.float32(max(0.0, 1.0 - dt * 2.8))
+                if float(self.__snow_grid.max()) <= 0.03:
+                    self.__snow_grid[:] = 0.0
+                    self.__has_snow = False
             self.__leaf_drifts = [d for d in self.__leaf_drifts if random.random() > dt * 2.0]
         # Phase 2 (0.34..0.56): Luminous golden seed drifts down from the rose-gold dawn into the moss!
         elif frac < 0.56:
             self.__rebirth_dissolve = 1.0
-            self.__snow_grid[:] = 0.0
+            if self.__has_snow:
+                self.__snow_grid[:] = 0.0
+                self.__has_snow = False
             u = (frac - 0.34) / 0.22
             if self.__seed is None:
                 # Generate the new bonsai right as the seed descends so the pot is ready!
@@ -1393,13 +1757,7 @@ class Bonsai(Screensaver):
                     _lerp_rgb(t0, t1, u),
                 )
         _, z, m, h, st, su, mo, t = kfs[0]
-        return (
-            np.array(z, dtype=np.float64),
-            np.array(m, dtype=np.float64),
-            np.array(h, dtype=np.float64),
-            st, su, mo,
-            np.array(t, dtype=np.float64),
-        )
+        return z, m, h, st, su, mo, t
 
     def __update_wind_and_weather(self, dt: float, s_pos: float):
         # Periodic gusts (strongest in Autumn to strip fiery leaves, gentle in Spring/Winter)
@@ -1480,6 +1838,10 @@ class Bonsai(Screensaver):
     def __update_seasonal_particles(self, dt: float, s_pos: float):
         w, h = self.__w, self.__h
         in_season = (self.__mode == 'season')
+        surf_top_y = self.__surf_top_y_list
+        stage_top_y = self.__stage_top_y_list
+        now = self.__time
+        wind_g = self.__wind_gust
 
         # 1. SPRING DRIFTING PETALS (s_pos in [0.0, 1.05])
         if in_season and s_pos < 1.05 and self.__growth > 0.72:
@@ -1488,37 +1850,43 @@ class Bonsai(Screensaver):
             if len(self.__petals) < max_petals and random.random() < dt * 10.5 * (0.45 + 0.55 * petal_rate):
                 self.__spawn_petal()
 
-        alive_petals: list[dict[str, Any]] = []
-        for p in self.__petals:
-            p['x'] += (p['vx'] + self.__wind_gust * 2.8 + math.sin(self.__time * 3.4 + p['phase']) * 1.8) * dt
-            p['y'] += (p['vy'] + math.cos(self.__time * 2.6 + p['phase']) * 0.7) * dt
-            ix = int(round(p['x']))
-            iy = int(round(p['y']))
-            # Check landing on moss, pot rim, or table/cliff top!
-            landed = False
-            if 0 <= ix < w:
-                surf_y = min(int(self.__pot_top_y[ix]), int(self.__stage_top_y[ix]))
-                if iy >= surf_y - 1 and surf_y < h:
-                    landed = True
-                    if len(self.__settled_petals) < (24 if w >= 48 else 10):
-                        self.__settled_petals.append({
-                            'x': ix,
-                            'y': max(0, surf_y - (1 if surf_y == int(self.__stage_top_y[ix]) else 1)),
-                            'col': p['col'],
-                            'age': 0.0,
-                            'life': random.uniform(4.5, 8.5),
-                        })
-            if not landed and -3.0 <= p['x'] <= w + 3.0 and p['y'] < h + 1.0:
-                alive_petals.append(p)
-        self.__petals = alive_petals
+        if self.__petals:
+            alive_petals: list[dict[str, Any]] = []
+            max_settled = 24 if w >= 48 else 10
+            t_p1 = now * 3.4
+            t_p2 = now * 2.6
+            wg_28 = wind_g * 2.8
+            for p in self.__petals:
+                ph = p['phase']
+                p['x'] += (p['vx'] + wg_28 + math.sin(t_p1 + ph) * 1.8) * dt
+                p['y'] += (p['vy'] + math.cos(t_p2 + ph) * 0.7) * dt
+                ix = int(round(p['x']))
+                iy = int(round(p['y']))
+                landed = False
+                if 0 <= ix < w:
+                    sy_v = surf_top_y[ix]
+                    if iy >= sy_v - 1 and sy_v < h:
+                        landed = True
+                        if len(self.__settled_petals) < max_settled:
+                            self.__settled_petals.append({
+                                'x': ix,
+                                'y': max(0, sy_v - 1),
+                                'col': p['col'],
+                                'age': 0.0,
+                                'life': random.uniform(4.5, 8.5),
+                            })
+                if not landed and -3.0 <= p['x'] <= w + 3.0 and p['y'] < h + 1.0:
+                    alive_petals.append(p)
+            self.__petals = alive_petals
 
         # Age settled spring petals gently
-        alive_settled: list[dict[str, Any]] = []
-        for sp in self.__settled_petals:
-            sp['age'] += dt
-            if sp['age'] < sp['life']:
-                alive_settled.append(sp)
-        self.__settled_petals = alive_settled
+        if self.__settled_petals:
+            alive_settled: list[dict[str, Any]] = []
+            for sp in self.__settled_petals:
+                sp['age'] += dt
+                if sp['age'] < sp['life']:
+                    alive_settled.append(sp)
+            self.__settled_petals = alive_settled
 
         # 2. SUMMER RAIN SHOWER & SPLASHES
         if self.__rain_intensity > 0.04:
@@ -1530,45 +1898,53 @@ class Bonsai(Screensaver):
                     'speed': random.uniform(26.0, 38.0) * self.__sy,
                     'alpha': random.uniform(0.38, 0.78),
                 })
-        alive_drops: list[dict[str, float]] = []
-        for dr in self.__raindrops:
-            dr['x'] -= dr['speed'] * 0.22 * dt
-            dr['y'] += dr['speed'] * dt
-            ix = int(round(dr['x']))
-            surf_y = self.__table_y
-            if 0 <= ix < w:
-                surf_y = min(int(self.__pot_top_y[ix]), int(self.__stage_top_y[ix]))
-            if dr['y'] >= surf_y:
-                if 0 <= ix < w and surf_y < h and len(self.__rain_splashes) < 10 and random.random() < 0.35:
-                    self.__rain_splashes.append({
-                        'x': float(ix),
-                        'y': float(max(0, surf_y - 1)),
-                        'age': 0.0,
-                        'life': random.uniform(0.16, 0.30),
-                    })
-                if self.__rain_intensity > 0.05:
-                    dr['x'] = random.uniform(0.0, w + 8.0)
-                    dr['y'] = random.uniform(-5.0, -0.5)
+        if self.__raindrops:
+            alive_drops: list[dict[str, float]] = []
+            for dr in self.__raindrops:
+                spd = dr['speed']
+                dr['x'] -= spd * 0.22 * dt
+                dr['y'] += spd * dt
+                ix = int(round(dr['x']))
+                sy_v = surf_top_y[ix] if 0 <= ix < w else self.__table_y
+                if dr['y'] >= sy_v:
+                    if 0 <= ix < w and sy_v < h and len(self.__rain_splashes) < 10 and random.random() < 0.35:
+                        self.__rain_splashes.append({
+                            'x': float(ix),
+                            'y': float(max(0, sy_v - 1)),
+                            'age': 0.0,
+                            'life': random.uniform(0.16, 0.30),
+                        })
+                    if self.__rain_intensity > 0.05:
+                        dr['x'] = random.uniform(0.0, w + 8.0)
+                        dr['y'] = random.uniform(-5.0, -0.5)
+                        alive_drops.append(dr)
+                else:
                     alive_drops.append(dr)
-            else:
-                alive_drops.append(dr)
-        self.__raindrops = alive_drops
+            self.__raindrops = alive_drops
 
-        self.__rain_splashes = [
-            sp for sp in self.__rain_splashes
-            if (sp.__setitem__('age', sp['age'] + dt) or True) and sp['age'] < sp['life']
-        ]
+        if self.__rain_splashes:
+            alive_spl: list[dict[str, float]] = []
+            for sp in self.__rain_splashes:
+                sp['age'] += dt
+                if sp['age'] < sp['life']:
+                    alive_spl.append(sp)
+            self.__rain_splashes = alive_spl
 
         # 3. SUMMER TWILIGHT FIREFLIES (active s_pos in [1.52, 2.08])
         if in_season and 1.48 <= s_pos <= 2.12:
+            damp = 1.0 - 0.85 * dt
+            sy_off = 2.0 * self.__sy
+            max_y = self.__table_y - 1.2
+            max_x = w - 2.5
             for ff in self.__fireflies:
-                # Gentle harmonic pull back toward canopy anchor
                 ax_pull = (ff['anchor_x'] - ff['x']) * 0.18
-                ay_pull = (ff['anchor_y'] + 2.0 * self.__sy - ff['y']) * 0.22
-                ff['vx'] = (ff['vx'] + (ax_pull + random.uniform(-2.6, 2.6)) * dt) * (1.0 - 0.85 * dt)
-                ff['vy'] = (ff['vy'] + (ay_pull + random.uniform(-1.8, 1.8)) * dt) * (1.0 - 0.85 * dt)
-                ff['x'] = max(1.5, min(w - 2.5, ff['x'] + ff['vx'] * dt))
-                ff['y'] = max(2.5, min(self.__table_y - 1.2, ff['y'] + ff['vy'] * dt))
+                ay_pull = (ff['anchor_y'] + sy_off - ff['y']) * 0.22
+                ff['vx'] = (ff['vx'] + (ax_pull + random.uniform(-2.6, 2.6)) * dt) * damp
+                ff['vy'] = (ff['vy'] + (ay_pull + random.uniform(-1.8, 1.8)) * dt) * damp
+                nx = ff['x'] + ff['vx'] * dt
+                ny = ff['y'] + ff['vy'] * dt
+                ff['x'] = 1.5 if nx < 1.5 else (max_x if nx > max_x else nx)
+                ff['y'] = 2.5 if ny < 2.5 else (max_y if ny > max_y else ny)
 
         # 4. FIERY AUTUMN LEAF SHEDDING & DRIFTS (s_pos in [2.25, 2.98])
         if in_season and 2.25 <= s_pos <= 2.98 and not self.__species['evergreen']:
@@ -1576,14 +1952,16 @@ class Bonsai(Screensaver):
             # Detach leaves whose drop threshold is crossed!
             newly_shed = (~self.__leaf_dropped) & (self.__leaf_drop <= shed_prog)
             if np.any(newly_shed):
-                idxs = np.where(newly_shed)[0]
+                idxs = np.flatnonzero(newly_shed)
                 self.__leaf_dropped[idxs] = True
+                self.__n_dropped += len(idxs)
+                self.__active_leaf_dirty = True
                 aut_pal = self.__species['autumn_pal']
-                # Spawn swirling falling pixel leaves (capped nicely so gusts look poetic, not chaotic)
+                n_ap = len(aut_pal)
                 max_fall = 22 if w >= 48 else 10
                 for idx in idxs:
                     if len(self.__autumn_leaves) < max_fall and random.random() < 0.55:
-                        col = aut_pal[int(self.__leaf_pal[idx]) % len(aut_pal)]
+                        col = aut_pal[int(self.__leaf_pal[idx]) % n_ap]
                         self.__autumn_leaves.append({
                             'x': float(self.__leaf_x[idx]),
                             'y': float(self.__leaf_y[idx]),
@@ -1605,34 +1983,37 @@ class Bonsai(Screensaver):
                     'col': (188.0, 148.0, 54.0),
                 })
 
-        alive_aut: list[dict[str, Any]] = []
-        for lf in self.__autumn_leaves:
-            lf['x'] += (lf['vx'] + self.__wind_gust * 3.8 + math.sin(self.__time * 4.2 + lf['phase']) * 2.4) * dt
-            lf['y'] += (lf['vy'] + math.cos(self.__time * 3.2 + lf['phase']) * 0.9) * dt
-            ix = int(round(lf['x']))
-            iy = int(round(lf['y']))
-            landed = False
-            if 0 <= ix < w:
-                surf_y = min(int(self.__pot_top_y[ix]), int(self.__stage_top_y[ix]))
-                if iy >= surf_y - 1 and surf_y < h:
-                    landed = True
-                    # Accumulate into colorful tiny autumn leaf drifts around the bonsai pot!
-                    max_drifts = 36 if w >= 48 else 14
-                    drift_y = max(0, surf_y - 1)
-                    # Stack 1px higher if a leaf already sits at (ix, drift_y) on the table
-                    if any(d['x'] == ix and d['y'] == drift_y for d in self.__leaf_drifts) and drift_y > 1:
-                        if random.random() < 0.45:
-                            drift_y -= 1
-                    if len(self.__leaf_drifts) < max_drifts:
-                        self.__leaf_drifts.append({
-                            'x': ix,
-                            'y': drift_y,
-                            'col': lf['col'],
-                            'alpha': 1.0,
-                        })
-            if not landed and -4.0 <= lf['x'] <= w + 4.0 and lf['y'] < h + 1.0:
-                alive_aut.append(lf)
-        self.__autumn_leaves = alive_aut
+        if self.__autumn_leaves:
+            alive_aut: list[dict[str, Any]] = []
+            max_drifts = 36 if w >= 48 else 14
+            t_a1 = now * 4.2
+            t_a2 = now * 3.2
+            wg_38 = wind_g * 3.8
+            for lf in self.__autumn_leaves:
+                ph = lf['phase']
+                lf['x'] += (lf['vx'] + wg_38 + math.sin(t_a1 + ph) * 2.4) * dt
+                lf['y'] += (lf['vy'] + math.cos(t_a2 + ph) * 0.9) * dt
+                ix = int(round(lf['x']))
+                iy = int(round(lf['y']))
+                landed = False
+                if 0 <= ix < w:
+                    sy_v = surf_top_y[ix]
+                    if iy >= sy_v - 1 and sy_v < h:
+                        landed = True
+                        drift_y = max(0, sy_v - 1)
+                        if any(d['x'] == ix and d['y'] == drift_y for d in self.__leaf_drifts) and drift_y > 1:
+                            if random.random() < 0.45:
+                                drift_y -= 1
+                        if len(self.__leaf_drifts) < max_drifts:
+                            self.__leaf_drifts.append({
+                                'x': ix,
+                                'y': drift_y,
+                                'col': lf['col'],
+                                'alpha': 1.0,
+                            })
+                if not landed and -4.0 <= lf['x'] <= w + 4.0 and lf['y'] < h + 1.0:
+                    alive_aut.append(lf)
+            self.__autumn_leaves = alive_aut
 
         # 5. STARRY WINTER SNOWFALL & REAL PIXEL-BY-PIXEL ACCUMULATION (s_pos in [3.0, 4.0))
         if in_season and s_pos >= 2.98:
@@ -1649,91 +2030,129 @@ class Bonsai(Screensaver):
                 })
 
             # Gentle ambient snow accumulation on exposed surface pixels while snowing
-            # Prioritizes gnarled branches & pine pads while forming organic drifts along table/pot!
-            if snow_env > 0.25 and len(self.__snow_cells_x) > 0:
-                n_cells = len(self.__snow_cells_x)
+            n_cells = len(self.__snow_cells_x_list)
+            if snow_env > 0.25 and n_cells > 0:
                 deposits = max(1, int(round(n_cells * dt * 0.22 * snow_env)))
+                scx = self.__snow_cells_x_list
+                scy = self.__snow_cells_y_list
+                s_grid = self.__snow_grid
+                s_tree = self.__snow_is_tree
+                tc_off = self.__tree_count * 1.7
+                pcx = self.__pot_cx
+                phw5 = self.__pot_hw + 5
                 for _ in range(deposits):
                     ci = random.randrange(n_cells)
-                    cx_i = int(self.__snow_cells_x[ci])
-                    cy_i = int(self.__snow_cells_y[ci])
-                    if self.__snow_is_tree[cy_i, cx_i]:
-                        self.__snow_grid[cy_i, cx_i] = min(1.0, self.__snow_grid[cy_i, cx_i] + random.uniform(0.28, 0.48))
+                    cx_i = scx[ci]
+                    cy_i = scy[ci]
+                    if s_tree[cy_i, cx_i]:
+                        s_grid[cy_i, cx_i] = min(1.0, float(s_grid[cy_i, cx_i]) + random.uniform(0.28, 0.48))
+                        self.__has_snow = True
                     else:
-                        # Organic mounded snow drifts on table/cliff (denser near pot sides & smooth undulating wave)
-                        drift_mod = 0.55 + 0.45 * math.sin(cx_i * 0.24 + self.__tree_count * 1.7)
-                        if abs(cx_i - self.__pot_cx) <= self.__pot_hw + 5:
+                        drift_mod = 0.55 + 0.45 * math.sin(cx_i * 0.24 + tc_off)
+                        if abs(cx_i - pcx) <= phw5:
                             drift_mod = max(drift_mod, 0.88)
                         if random.random() < drift_mod:
-                            self.__snow_grid[cy_i, cx_i] = min(0.95, self.__snow_grid[cy_i, cx_i] + random.uniform(0.20, 0.36))
-                            if self.__snow_grid[cy_i, cx_i] > 0.78 and drift_mod > 0.82 and cy_i > 1 and random.random() < 0.16:
-                                self.__snow_grid[cy_i - 1, cx_i] = min(0.75, self.__snow_grid[cy_i - 1, cx_i] + 0.25)
+                            nv = min(0.95, float(s_grid[cy_i, cx_i]) + random.uniform(0.20, 0.36))
+                            s_grid[cy_i, cx_i] = nv
+                            self.__has_snow = True
+                            if nv > 0.78 and drift_mod > 0.82 and cy_i > 1 and random.random() < 0.16:
+                                s_grid[cy_i - 1, cx_i] = min(0.75, float(s_grid[cy_i - 1, cx_i]) + 0.25)
 
             # Gently bury autumn leaf drifts beneath winter frost
-            for d in self.__leaf_drifts:
-                d['alpha'] = max(0.0, d['alpha'] - dt * 0.16 * snow_env)
-            self.__leaf_drifts = [d for d in self.__leaf_drifts if d['alpha'] > 0.04]
-        elif in_season and s_pos < 0.20:
-            self.__snow_grid *= max(0.0, 1.0 - dt * 2.5)
+            if self.__leaf_drifts:
+                decay = dt * 0.16 * snow_env
+                alive_drifts: list[dict[str, Any]] = []
+                for d in self.__leaf_drifts:
+                    na = max(0.0, d['alpha'] - decay)
+                    d['alpha'] = na
+                    if na > 0.04:
+                        alive_drifts.append(d)
+                self.__leaf_drifts = alive_drifts
+        elif in_season and s_pos < 0.20 and self.__has_snow:
+            self.__snow_grid *= np.float32(max(0.0, 1.0 - dt * 2.5))
+            if float(self.__snow_grid.max()) <= 0.03:
+                self.__snow_grid[:] = 0.0
+                self.__has_snow = False
 
-        alive_snow: list[dict[str, float]] = []
-        for fl in self.__snowflakes:
-            fl['x'] += (fl['vx'] + math.sin(self.__time * 2.2 + fl['phase']) * 1.1) * dt
-            fl['y'] += fl['vy'] * dt
-            ix = int(round(fl['x']))
-            iy = int(round(fl['y']))
-            settled = False
-            if 0 <= ix < w and 0 <= iy < h:
-                if self.__snow_surface_mask[iy, ix]:
-                    # Real collision! Snowflake deposits directly onto the branch, pine pad, pot rim, or table!
-                    self.__snow_grid[iy, ix] = min(1.0, self.__snow_grid[iy, ix] + 0.48)
-                    # Build up 1px deeper snow pillow on table/pot rim if already saturated
-                    if self.__snow_grid[iy, ix] >= 0.95 and not self.__snow_is_tree[iy, ix] and iy > 1 and random.random() < 0.28:
-                        self.__snow_grid[iy - 1, ix] = min(0.85, self.__snow_grid[iy - 1, ix] + 0.35)
-                    settled = True
-                elif iy >= int(self.__stage_top_y[ix]):
-                    settled = True
-            if not settled and -3.0 <= fl['x'] <= w + 3.0 and fl['y'] < h + 1.0:
-                alive_snow.append(fl)
-        self.__snowflakes = alive_snow
+        if self.__snowflakes:
+            alive_snow: list[dict[str, float]] = []
+            t_s = now * 2.2
+            s_surf = self.__snow_surface_mask
+            s_grid = self.__snow_grid
+            s_tree = self.__snow_is_tree
+            for fl in self.__snowflakes:
+                fl['x'] += (fl['vx'] + math.sin(t_s + fl['phase']) * 1.1) * dt
+                fl['y'] += fl['vy'] * dt
+                ix = int(round(fl['x']))
+                iy = int(round(fl['y']))
+                settled = False
+                if 0 <= ix < w and 0 <= iy < h:
+                    if s_surf[iy, ix]:
+                        nv = min(1.0, float(s_grid[iy, ix]) + 0.48)
+                        s_grid[iy, ix] = nv
+                        self.__has_snow = True
+                        if nv >= 0.95 and not s_tree[iy, ix] and iy > 1 and random.random() < 0.28:
+                            s_grid[iy - 1, ix] = min(0.85, float(s_grid[iy - 1, ix]) + 0.35)
+                        settled = True
+                    elif iy >= stage_top_y[ix]:
+                        settled = True
+                if not settled and -3.0 <= fl['x'] <= w + 3.0 and fl['y'] < h + 1.0:
+                    alive_snow.append(fl)
+            self.__snowflakes = alive_snow
 
     # ------------------------------------------------------------------
     # RENDER PASSES (ALL WRITE IN-PLACE INTO self.__canvas!)
     # ------------------------------------------------------------------
 
-    def __render_sky(self, zenith: np.ndarray, mid: np.ndarray, horizon: np.ndarray):
+    def __render_sky(
+        self,
+        zenith: tuple[float, float, float],
+        mid: tuple[float, float, float],
+        horizon: tuple[float, float, float],
+        s_pos: float,
+    ):
         hy = self.__horizon_y
-        # Slightly cool & dim sky during passing summer rain shower
-        rain_dim = 1.0 - self.__rain_intensity * 0.28
-        z_c = zenith * rain_dim + np.array([10.0, 16.0, 28.0]) * (self.__rain_intensity * 0.35)
-        m_c = mid * rain_dim + np.array([22.0, 32.0, 48.0]) * (self.__rain_intensity * 0.35)
-        h_c = horizon * rain_dim + np.array([34.0, 46.0, 62.0]) * (self.__rain_intensity * 0.35)
+        ri = self.__rain_intensity
+        ck = self.__sky_cache_key
+        if (
+            ck is None
+            or ck[0] != self.__mode
+            or abs(s_pos - ck[1]) > 0.003
+            or abs(ri - ck[2]) > 0.004
+            or self.__sky_cache_rows is None
+            or self.__sky_cache_below is None
+        ):
+            rain_dim = 1.0 - ri * 0.28
+            ra = ri * 0.35
+            m3 = self.__sky_3x3
+            m3[0, 0] = zenith[0] * rain_dim + 10.0 * ra
+            m3[0, 1] = zenith[1] * rain_dim + 16.0 * ra
+            m3[0, 2] = zenith[2] * rain_dim + 28.0 * ra
+            m3[1, 0] = mid[0] * rain_dim + 22.0 * ra
+            m3[1, 1] = mid[1] * rain_dim + 32.0 * ra
+            m3[1, 2] = mid[2] * rain_dim + 48.0 * ra
+            hc0 = horizon[0] * rain_dim + 34.0 * ra
+            hc1 = horizon[1] * rain_dim + 46.0 * ra
+            hc2 = horizon[2] * rain_dim + 62.0 * ra
+            m3[2, 0] = hc0
+            m3[2, 1] = hc1
+            m3[2, 2] = hc2
+            self.__sky_cache_rows = (self.__sky_weights @ m3)[:, np.newaxis, :].copy() if hy > 0 else np.empty((0, 1, 3), dtype=np.float32)
+            self.__sky_cache_below = np.array([hc0 * 0.42, hc1 * 0.42, hc2 * 0.42], dtype=np.float32)
+            self.__sky_cache_key = (self.__mode, s_pos, ri)
 
-        t = self.__y_frac[:, 0]  # (hy,)
-        upper = np.clip(t / 0.56, 0.0, 1.0)[:, np.newaxis]
-        lower = np.clip((t - 0.56) / 0.44, 0.0, 1.0)[:, np.newaxis]
-        sky_rows = np.where(
-            (t <= 0.56)[:, np.newaxis],
-            z_c * (1.0 - upper) + m_c * upper,
-            m_c * (1.0 - lower) + h_c * lower,
-        )
-        self.__canvas[:hy, :, :] = sky_rows[:, np.newaxis, :]
-        # Fill below-horizon rows with deep horizon tone (covered by tokonoma table or cliff mist)
+        if hy > 0:
+            self.__canvas[:hy] = self.__sky_cache_rows
         if hy < self.__h:
-            self.__canvas[hy:, :, :] = h_c * 0.42
+            self.__canvas[hy:] = self.__sky_cache_below
 
     def __render_stars_and_shooting_star(self, star_vis: float):
         eff = star_vis * (1.0 - self.__rain_intensity * 0.85)
         if eff <= 0.03:
             return
-        now = self.__time
-        for st in self.__stars:
-            tw = 0.58 + 0.42 * math.sin(now * st['speed'] + st['phase'])
-            b = st['base_b'] * tw * eff
-            r, g, bl = st['color']
-            self.__canvas[st['y'], st['x'], 0] += r * b
-            self.__canvas[st['y'], st['x'], 1] += g * b
-            self.__canvas[st['y'], st['x'], 2] += bl * b
+        if len(self.__star_flat) > 0:
+            tw = np.float32(0.58) + np.float32(0.42) * np.sin(np.float32(self.__time) * self.__star_speed + self.__star_phase)
+            self.__canvas_2d[self.__star_flat] += self.__star_base_rgb * (tw * np.float32(eff))[:, np.newaxis]
 
         if self.__shooting_star is not None:
             ss = self.__shooting_star
@@ -1741,52 +2160,91 @@ class Bonsai(Screensaver):
             spd = math.hypot(ss['vx'], ss['vy'])
             if spd > 0.1 and fade > 0.02:
                 ux, uy = ss['vx'] / spd, ss['vy'] / spd
+                sx_len = ux * 5.2 * self.__sx
+                sy_len = uy * 5.2 * self.__sy
+                ssx, ssy = ss['x'], ss['y']
                 for s in range(7):
                     f = s / 6.0
                     b = ((1.0 - f) ** 1.6) * fade
-                    self.__add_subpixel(
-                        ss['x'] - ux * f * 5.2 * self.__sx,
-                        ss['y'] - uy * f * 5.2 * self.__sy,
-                        (242.0 * b, 248.0 * b, 255.0 * b),
-                    )
+                    self.__add_subpixel(ssx - sx_len * f, ssy - sy_len * f, 242.0 * b, 248.0 * b, 255.0 * b)
 
     def __render_sun_and_moon(
-        self, s_pos: float, sun_vis: float, moon_vis: float, sun_tint: np.ndarray
+        self,
+        s_pos: float,
+        sun_vis: float,
+        moon_vis: float,
+        sun_tint: tuple[float, float, float],
     ) -> tuple[float, float]:
         """Render arcing Sun (day) and glowing Crescent Moon (twilight/winter night)."""
         w, hy = self.__w, self.__horizon_y
-        gx = self.__gx[:hy, :]
-        gy = self.__gy[:hy, :]
+        gx1 = self.__gx_1d
+        gy1 = self.__gy_1d
         cel_x = w * (0.76 if self.__sweep_dir > 0 else 0.24)
         cel_y = hy * 0.26
 
         # Sun arcs cleanly across the sky through Spring, Summer day, and Autumn
-        if sun_vis > 0.04:
-            # Smooth seasonal solar arc positioned to shine beautifully in the open sky balance!
+        if sun_vis > 0.04 and hy > 0:
             arc_u = (s_pos / 3.0) % 1.0
             if self.__sweep_dir > 0:
                 sx_pos = w * (0.86 - 0.68 * arc_u)
             else:
                 sx_pos = w * (0.14 + 0.68 * arc_u)
-            # Higher in summer, lower & warmer in spring dawn / autumn dusk
             arch_h = math.sin(arc_u * math.pi)
             sy_pos = max(2.2, hy * (0.50 - 0.34 * arch_h))
             cel_x, cel_y = sx_pos, sy_pos
 
             vis = sun_vis * (1.0 - self.__rain_intensity * 0.72)
-            sr = max(1.3, min(w, self.__h) * 0.072)
-            d2 = (gx - sx_pos) ** 2 + (gy - sy_pos) ** 2
-            dist = np.sqrt(d2)
+            sc = self.__sun_cache
+            if sc is None or abs(sx_pos - sc[0]) > 0.06 or abs(sy_pos - sc[1]) > 0.06:
+                sr = max(1.3, min(w, self.__h) * 0.072)
+                denom = max(16.0, (sr * 4.4) ** 2)
+                r_h = math.ceil(math.sqrt(denom * 6.5))
+                hx0 = max(0, int(math.floor(sx_pos - r_h)))
+                hx1 = min(w, int(math.ceil(sx_pos + r_h)) + 1)
+                hy0 = max(0, int(math.floor(sy_pos - r_h)))
+                hy1 = min(hy, int(math.ceil(sy_pos + r_h)) + 1)
+                if hx1 > hx0 and hy1 > hy0:
+                    inv_d = np.float32(-1.0 / denom)
+                    dx_h = gx1[hx0:hx1] - np.float32(sx_pos)
+                    dy_h = gy1[hy0:hy1] - np.float32(sy_pos)
+                    halo_b = (np.exp(dy_h * dy_h * inv_d)[:, np.newaxis] * np.exp(dx_h * dx_h * inv_d)[np.newaxis, :])[:, :, np.newaxis]
+                else:
+                    halo_b = np.empty((0, 0, 1), dtype=np.float32)
 
-            halo = np.exp(-d2 / max(16.0, (sr * 4.4) ** 2)) * 0.42 * vis
-            core = np.clip((sr + 0.55 - dist) / 0.95, 0.0, 1.0) * vis
-            self.__canvas[:hy, :, :] += sun_tint * halo[:, :, np.newaxis]
-            sun_core_col = np.minimum(255.0, sun_tint * 1.12 + np.array([35.0, 30.0, 18.0]))
-            a = core[:, :, np.newaxis]
-            self.__canvas[:hy, :, :] = self.__canvas[:hy, :, :] * (1.0 - a) + sun_core_col * a
+                r_c = sr + 0.55
+                cx0 = max(0, int(math.floor(sx_pos - r_c)))
+                cx1 = min(w, int(math.ceil(sx_pos + r_c)) + 1)
+                cy0 = max(0, int(math.floor(sy_pos - r_c)))
+                cy1 = min(hy, int(math.ceil(sy_pos + r_c)) + 1)
+                if cx1 > cx0 and cy1 > cy0:
+                    dx_c = gx1[cx0:cx1] - np.float32(sx_pos)
+                    dy_c = gy1[cy0:cy1] - np.float32(sy_pos)
+                    dist = np.sqrt(dx_c[np.newaxis, :] * dx_c[np.newaxis, :] + dy_c[:, np.newaxis] * dy_c[:, np.newaxis])
+                    core_b = np.clip((np.float32(r_c) - dist) * np.float32(1.0 / 0.95), np.float32(0.0), np.float32(1.0))[:, :, np.newaxis]
+                else:
+                    core_b = np.empty((0, 0, 1), dtype=np.float32)
+
+                sc = (sx_pos, sy_pos, hx0, hx1, hy0, hy1, halo_b, cx0, cx1, cy0, cy1, core_b)
+                self.__sun_cache = sc
+
+            _, _, hx0, hx1, hy0, hy1, halo_b, cx0, cx1, cy0, cy1, core_b = sc
+            if hx1 > hx0 and hy1 > hy0:
+                vb = self.__v3_b
+                hs = 0.42 * vis
+                vb[0], vb[1], vb[2] = sun_tint[0] * hs, sun_tint[1] * hs, sun_tint[2] * hs
+                self.__canvas[hy0:hy1, hx0:hx1] += halo_b * vb
+            if cx1 > cx0 and cy1 > cy0:
+                va = self.__v3_a
+                va[0] = min(255.0, sun_tint[0] * 1.12 + 35.0)
+                va[1] = min(255.0, sun_tint[1] * 1.12 + 30.0)
+                va[2] = min(255.0, sun_tint[2] * 1.12 + 18.0)
+                a = core_b * np.float32(vis) if vis < 0.999 else core_b
+                sl = self.__canvas[cy0:cy1, cx0:cx1]
+                sl *= (np.float32(1.0) - a)
+                sl += a * va
 
         # Glowing Crescent Moon during summer twilight & starry winter night!
-        if moon_vis > 0.04:
+        if moon_vis > 0.04 and hy > 0:
             if s_pos >= 2.8:
                 m_u = max(0.0, min(1.0, (s_pos - 2.95) / 1.05))
             else:
@@ -1799,145 +2257,243 @@ class Bonsai(Screensaver):
             if moon_vis >= sun_vis:
                 cel_x, cel_y = mx_pos, my_pos
 
-            mr = max(1.5, min(w, self.__h) * 0.082)
-            dx = gx - mx_pos
-            dy = gy - my_pos
-            d2 = dx * dx + dy * dy
-            dist = np.sqrt(d2)
+            mc = self.__moon_cache
+            if mc is None or abs(mx_pos - mc[0]) > 0.06 or abs(my_pos - mc[1]) > 0.06:
+                mr = max(1.5, min(w, self.__h) * 0.082)
+                denom = max(20.0, (mr * 4.6) ** 2)
+                r_h = math.ceil(math.sqrt(denom * 6.5))
+                hx0 = max(0, int(math.floor(mx_pos - r_h)))
+                hx1 = min(w, int(math.ceil(mx_pos + r_h)) + 1)
+                hy0 = max(0, int(math.floor(my_pos - r_h)))
+                hy1 = min(hy, int(math.ceil(my_pos + r_h)) + 1)
+                if hx1 > hx0 and hy1 > hy0:
+                    inv_d = np.float32(-1.0 / denom)
+                    dx_h = gx1[hx0:hx1] - np.float32(mx_pos)
+                    dy_h = gy1[hy0:hy1] - np.float32(my_pos)
+                    halo_b = (np.exp(dy_h * dy_h * inv_d)[:, np.newaxis] * np.exp(dx_h * dx_h * inv_d)[np.newaxis, :])[:, :, np.newaxis]
+                else:
+                    halo_b = np.empty((0, 0, 1), dtype=np.float32)
 
-            # Soft silvery-blue moonlight halo
-            halo = np.exp(-d2 / max(20.0, (mr * 4.6) ** 2)) * 0.40 * moon_vis
-            self.__canvas[:hy, :, :] += np.array([156.0, 188.0, 248.0]) * halo[:, :, np.newaxis]
+                r_c = mr + 0.48
+                cx0 = max(0, int(math.floor(mx_pos - r_c)))
+                cx1 = min(w, int(math.ceil(mx_pos + r_c)) + 1)
+                cy0 = max(0, int(math.floor(my_pos - r_c)))
+                cy1 = min(hy, int(math.ceil(my_pos + r_c)) + 1)
+                if cx1 > cx0 and cy1 > cy0:
+                    dx_c = (gx1[cx0:cx1] - np.float32(mx_pos))[np.newaxis, :]
+                    dy_c = (gy1[cy0:cy1] - np.float32(my_pos))[:, np.newaxis]
+                    dist = np.sqrt(dx_c * dx_c + dy_c * dy_c)
+                    disk = np.clip((np.float32(r_c) - dist) * np.float32(1.0 / 0.80), np.float32(0.0), np.float32(1.0))
+                    s_off = np.float32(mr * 0.65 * (1.0 if self.__sweep_dir > 0 else -1.0))
+                    sdx = dx_c - s_off
+                    sdy = dy_c + np.float32(mr * 0.16)
+                    s_dist = np.sqrt(sdx * sdx + sdy * sdy)
+                    cresc_b = (disk * np.clip((s_dist - np.float32(mr * 0.82)) * np.float32(1.0 / 0.65), np.float32(0.04), np.float32(1.0)))[:, :, np.newaxis]
+                else:
+                    cresc_b = np.empty((0, 0, 1), dtype=np.float32)
 
-            # Crisp glowing crescent moon disk
-            disk = np.clip((mr + 0.48 - dist) / 0.80, 0.0, 1.0)
-            s_off = mr * 0.65 * (1.0 if self.__sweep_dir > 0 else -1.0)
-            s_dist = np.sqrt((dx - s_off) ** 2 + (dy + mr * 0.16) ** 2)
-            crescent = disk * np.clip((s_dist - mr * 0.82) / 0.65, 0.04, 1.0) * moon_vis
-            moon_col = np.array([252.0, 250.0, 236.0])
-            a = crescent[:, :, np.newaxis]
-            self.__canvas[:hy, :, :] = self.__canvas[:hy, :, :] * (1.0 - a) + moon_col * a
+                mc = (mx_pos, my_pos, hx0, hx1, hy0, hy1, halo_b, cx0, cx1, cy0, cy1, cresc_b)
+                self.__moon_cache = mc
+
+            _, _, hx0, hx1, hy0, hy1, halo_b, cx0, cx1, cy0, cy1, cresc_b = mc
+            if hx1 > hx0 and hy1 > hy0:
+                vb = self.__v3_b
+                ms = 0.40 * moon_vis
+                vb[0], vb[1], vb[2] = 156.0 * ms, 188.0 * ms, 248.0 * ms
+                self.__canvas[hy0:hy1, hx0:hx1] += halo_b * vb
+            if cx1 > cx0 and cy1 > cy0:
+                a = cresc_b * np.float32(moon_vis) if moon_vis < 0.999 else cresc_b
+                sl = self.__canvas[cy0:cy1, cx0:cx1]
+                sl *= (np.float32(1.0) - a)
+                sl += a * self._MOON_COL_F32
 
         return cel_x, cel_y
 
-    def __render_clouds(self, horizon: np.ndarray, sun_tint: np.ndarray, sun_vis: float, moon_vis: float):
-        hy = self.__horizon_y
-        gx = self.__gx[:hy, :]
-        gy = self.__gy[:hy, :]
+    def __render_clouds(
+        self,
+        horizon: tuple[float, float, float],
+        sun_tint: tuple[float, float, float],
+        sun_vis: float,
+        moon_vis: float,
+    ):
+        w, hy = self.__w, self.__horizon_y
+        if hy <= 0:
+            return
 
-        # Cloud palette softly tinted by horizon & active light
-        lit_col = _lerp_rgb(horizon * 0.85 + 32.0, sun_tint * 0.92 + 18.0, 0.55)
+        # Cloud palette softly tinted by horizon & active light (pure scalar tuple math!)
+        c0 = (horizon[0] * 0.85 + 32.0, horizon[1] * 0.85 + 32.0, horizon[2] * 0.85 + 32.0)
+        c1 = (sun_tint[0] * 0.92 + 18.0, sun_tint[1] * 0.92 + 18.0, sun_tint[2] * 0.92 + 18.0)
+        lc = _lerp_rgb(c0, c1, 0.55)
         if moon_vis > sun_vis:
-            lit_col = _lerp_rgb(lit_col, (124.0, 148.0, 196.0), 0.55)
+            lc = _lerp_rgb(lc, (124.0, 148.0, 196.0), 0.55)
         if self.__rain_intensity > 0.05:
-            lit_col = _lerp_rgb(lit_col, (76.0, 90.0, 112.0), self.__rain_intensity * 0.65)
-        lit_col = np.clip(lit_col, 0.0, 248.0)
+            lc = _lerp_rgb(lc, (76.0, 90.0, 112.0), self.__rain_intensity * 0.65)
+        va = self.__v3_a
+        va[0] = 0.0 if lc[0] < 0.0 else (248.0 if lc[0] > 248.0 else lc[0])
+        va[1] = 0.0 if lc[1] < 0.0 else (248.0 if lc[1] > 248.0 else lc[1])
+        va[2] = 0.0 if lc[2] < 0.0 else (248.0 if lc[2] > 248.0 else lc[2])
 
+        canvas = self.__canvas
         for cl in self.__clouds:
-            dx = (gx - cl['x']) / max(1.0, cl['rx'])
-            dy = (gy - cl['y']) / max(0.8, cl['ry'])
-            # Flat wispy cloud base, gently domed top
-            dy_shaped = np.where(dy > 0.0, dy * 1.55, dy)
-            puff = np.exp(-(dx * dx + dy_shaped * dy_shaped) * 1.35)
-            puff2 = np.exp(-((dx - 0.45) ** 2 * 1.6 + (dy_shaped + 0.12) ** 2 * 1.8)) * 0.72
-            alpha = np.clip((puff + puff2 - 0.18) * cl['alpha'], 0.0, 0.62)
-            # Slightly brighter upper cloud edge
-            top_hi = np.clip(0.82 - dy * 0.18, 0.58, 1.08)
-            a = alpha[:, :, np.newaxis]
-            self.__canvas[:hy, :, :] = (
-                self.__canvas[:hy, :, :] * (1.0 - a)
-                + (lit_col * top_hi[:, :, np.newaxis]) * a
+            inv_a_list = cl['inv_a']
+            if not inv_a_list:
+                continue
+            cx = cl['x']
+            xi = math.floor(cx)
+            ph = int((cx - xi) * 8.0 + 0.5)
+            if ph >= 8:
+                xi += 1
+                ph = 0
+            gx0 = xi + cl['dx_lo']
+            gx1 = gx0 + cl['sw']
+            x0 = 0 if gx0 < 0 else gx0
+            x1 = w if gx1 > w else gx1
+            if x1 <= x0:
+                continue
+            sx0 = x0 - gx0
+            sx1 = sx0 + (x1 - x0)
+            sl = canvas[cl['y0']:cl['y1'], x0:x1]
+            sl *= inv_a_list[ph][:, sx0:sx1]
+            sl += cl['ath'][ph][:, sx0:sx1] * va
+
+    def __render_mountains(
+        self,
+        horizon: tuple[float, float, float],
+        zenith: tuple[float, float, float],
+        s_pos: float,
+    ):
+        if len(self.__mtn_all_flat) == 0:
+            return
+        ck = self.__mtn_cache_key
+        if ck is None or ck[0] != self.__mode or abs(s_pos - ck[1]) > 0.004 or self.__mtn_cache_rgb is None:
+            far_t = _lerp_rgb(
+                (zenith[0] * 0.65 + 14.0, zenith[1] * 0.65 + 18.0, zenith[2] * 0.65 + 32.0),
+                (horizon[0] * 0.52, horizon[1] * 0.52, horizon[2] * 0.52),
+                0.42,
             )
+            near_t = _lerp_rgb(
+                (zenith[0] * 0.45 + 10.0, zenith[1] * 0.45 + 14.0, zenith[2] * 0.45 + 24.0),
+                (horizon[0] * 0.34, horizon[1] * 0.34, horizon[2] * 0.34),
+                0.28,
+            )
+            winter_w = _smoothstep(3.0, 3.28, s_pos) if self.__mode == 'season' else 0.0
+            if winter_w > 0.05:
+                far_t = _lerp_rgb(far_t, (52.0, 68.0, 108.0), winter_w * 0.45)
 
-    def __render_mountains(self, horizon: np.ndarray, zenith: np.ndarray, s_pos: float):
-        hy = self.__horizon_y
-        # Atmospheric far mountain tint (soft silhouettes with misty valley haze)
-        far_base = _lerp_rgb(zenith * 0.65 + np.array([14.0, 18.0, 32.0]), horizon * 0.52, 0.42)
-        near_base = _lerp_rgb(zenith * 0.45 + np.array([10.0, 14.0, 24.0]), horizon * 0.34, 0.28)
-        # Subtle wintry snow-dusted Fuji peak tint in winter!
-        winter_w = _smoothstep(3.0, 3.28, s_pos) if self.__mode == 'season' else 0.0
-        if winter_w > 0.05:
-            far_base = _lerp_rgb(far_base, (52.0, 68.0, 108.0), winter_w * 0.45)
+            vh = self.__v3_horizon
+            m_rgb = self.__mtn_cache_rgb
+            if m_rgb is None or len(m_rgb) != len(self.__mtn_all_flat):
+                m_rgb = np.empty((len(self.__mtn_all_flat), 3), dtype=np.float32)
+                self.__mtn_cache_rgb = m_rgb
+            nf = self.__mtn_n_far
+            if nf > 0:
+                va = self.__v3_a
+                va[0], va[1], va[2] = far_t[0], far_t[1], far_t[2]
+                far_rows = va * self.__far_inv_row + vh * self.__far_haze_row
+                m_rgb[:nf] = far_rows[self.__far_mtn_y]
+            if nf < len(m_rgb):
+                vb = self.__v3_b
+                vb[0], vb[1], vb[2] = near_t[0], near_t[1], near_t[2]
+                near_rows = vb * self.__near_inv_row + vh * self.__near_haze_row
+                m_rgb[nf:] = near_rows[self.__near_mtn_y]
+            self.__mtn_cache_key = (self.__mode, s_pos)
 
-        fm = self.__far_mtn_mask[:hy, :]
-        if np.any(fm):
-            haze = self.__mtn_haze[:hy, :][fm][:, np.newaxis]
-            col = far_base * (1.0 - haze * 0.55) + horizon * (haze * 0.55)
-            self.__canvas[:hy, :, :][fm] = col
+        self.__canvas_2d[self.__mtn_all_flat] = self.__mtn_cache_rgb
 
-        nm = self.__near_mtn_mask[:hy, :]
-        if np.any(nm):
-            haze = self.__mtn_haze[:hy, :][nm][:, np.newaxis]
-            col = near_base * (1.0 - haze * 0.48) + horizon * (haze * 0.48)
-            self.__canvas[:hy, :, :][nm] = col
-
-    def __render_stage(self, horizon: np.ndarray, sun_tint: np.ndarray, s_pos: float):
+    def __render_stage(
+        self,
+        horizon: tuple[float, float, float],
+        sun_tint: tuple[float, float, float],
+        s_pos: float,
+    ):
         """Render either the minimalist dark wooden tokonoma stand or the misty mossy cliff ledge."""
-        w, h = self.__w, self.__h
+        h = self.__h
         ty = self.__table_y
 
         if self.__stage == 'tokonoma':
-            # Warm dark lacquered walnut/rosewood tokonoma stand with subtle polished reflection
-            amb = horizon * 0.10 + sun_tint * 0.09
-            top_wood = np.array([76.0, 44.0, 26.0]) + amb
-            front_wood = np.array([46.0, 26.0, 16.0]) + amb * 0.38
-            under_shadow = np.array([14.0, 9.0, 10.0]) + horizon * 0.04
-            alcove_bg = np.array([20.0, 14.0, 16.0]) + horizon * 0.05
-            leg_col = np.array([38.0, 21.0, 13.0]) + amb * 0.32
+            if ty >= h:
+                return
+            ck = self.__toko_cache_key
+            if ck is None or ck[0] != self.__mode or abs(s_pos - ck[1]) > 0.004 or self.__toko_cache_rows is None:
+                rows = self.__toko_cache_rows
+                if rows is None or rows.shape != (h - ty, self.__w, 3):
+                    rows = np.empty((h - ty, self.__w, 3), dtype=np.float32)
+                    self.__toko_cache_rows = rows
+                amb0 = horizon[0] * 0.10 + sun_tint[0] * 0.09
+                amb1 = horizon[1] * 0.10 + sun_tint[1] * 0.09
+                amb2 = horizon[2] * 0.10 + sun_tint[2] * 0.09
 
-            if ty < h:
-                # Row ty: lit wood ledge surface with subtle organic woodgrain
-                grain = self.__wood_grain[0, :][:, np.newaxis]
-                self.__canvas[ty, :, :] = np.clip(top_wood + grain * np.array([0.85, 0.55, 0.35]), 0.0, 255.0)
-                # Soft contact shadow beneath ceramic pot
-                s0 = max(0, self.__pot_cx - self.__pot_hw)
-                s1 = min(w, self.__pot_cx + self.__pot_hw + 1)
-                self.__canvas[ty, s0:s1, :] *= 0.42
-            if ty + 1 < h:
-                grain = self.__wood_grain[min(1, self.__wood_grain.shape[0] - 1), :][:, np.newaxis]
-                self.__canvas[ty + 1, :, :] = np.clip(front_wood + grain * np.array([0.55, 0.35, 0.22]), 0.0, 255.0)
-            if ty + 2 < h:
-                self.__canvas[ty + 2, :, :] = under_shadow
-            if ty + 3 < h:
-                self.__canvas[ty + 3:, :, :] = alcove_bg
-                # Sculpted tokonoma stand legs framing left & right
-                leg_l = max(2, int(round(w * 0.09)))
-                leg_r = min(w - 3, int(round(w * 0.91)))
-                leg_w = 2 if w >= 48 else 1
-                self.__canvas[ty + 2:, leg_l:leg_l + leg_w, :] = leg_col
-                self.__canvas[ty + 2:, leg_r - leg_w + 1:leg_r + 1, :] = leg_col
+                va = self.__v3_a
+                va[0], va[1], va[2] = 76.0 + amb0, 44.0 + amb1, 26.0 + amb2
+                np.add(self.__wood_grain_top, va, out=rows[0])
+                np.clip(rows[0], 0.0, 255.0, out=rows[0])
+                rows[0, self.__pot_shadow_s0:self.__pot_shadow_s1] *= np.float32(0.42)
+                if ty + 1 < h:
+                    vb = self.__v3_b
+                    vb[0], vb[1], vb[2] = 46.0 + amb0 * 0.38, 26.0 + amb1 * 0.38, 16.0 + amb2 * 0.38
+                    np.add(self.__wood_grain_front, vb, out=rows[1])
+                    np.clip(rows[1], 0.0, 255.0, out=rows[1])
+                if ty + 2 < h:
+                    vc = self.__v3_c
+                    vc[0], vc[1], vc[2] = 14.0 + horizon[0] * 0.04, 9.0 + horizon[1] * 0.04, 10.0 + horizon[2] * 0.04
+                    rows[2] = vc
+                if ty + 3 < h:
+                    vd = self.__v3_d
+                    vd[0], vd[1], vd[2] = 20.0 + horizon[0] * 0.05, 14.0 + horizon[1] * 0.05, 16.0 + horizon[2] * 0.05
+                    rows[3:] = vd
+                    ve = self.__v3_e
+                    ve[0], ve[1], ve[2] = 38.0 + amb0 * 0.32, 21.0 + amb1 * 0.32, 13.0 + amb2 * 0.32
+                    leg_l, leg_r, leg_w = self.__leg_l, self.__leg_r, self.__leg_w
+                    rows[2:, leg_l:leg_l + leg_w] = ve
+                    rows[2:, leg_r - leg_w + 1:leg_r + 1] = ve
+                self.__toko_cache_key = (self.__mode, s_pos)
+
+            self.__canvas[ty:] = self.__toko_cache_rows
         else:
             # Misty mossy mountain cliff ledge with swirling atmospheric valley mist!
-            mist_base = _lerp_rgb(horizon * 0.62 + np.array([18.0, 24.0, 38.0]), (196.0, 212.0, 232.0), 0.26)
-            gx_b = self.__gx[max(0, ty - 2):h, :]
-            gy_b = self.__gy[max(0, ty - 2):h, :]
-            wave1 = 0.5 + 0.5 * np.sin(gx_b * 0.16 - self.__time * 0.55 + gy_b * 0.55)
-            wave2 = 0.5 + 0.5 * np.cos(gx_b * 0.27 + self.__time * 0.38 - gy_b * 0.35)
-            depth_b = np.clip((gy_b - (ty - 2)) / max(1.0, float(h - ty + 2)), 0.0, 1.0)
-            mist_a = np.clip((0.36 + 0.48 * depth_b) * (0.68 + 0.32 * wave1 * wave2), 0.0, 0.88)
-            a = mist_a[:, :, np.newaxis]
-            self.__canvas[max(0, ty - 2):h, :, :] = (
-                self.__canvas[max(0, ty - 2):h, :, :] * (1.0 - a) + mist_base * a
+            mb_t = _lerp_rgb(
+                (horizon[0] * 0.62 + 18.0, horizon[1] * 0.62 + 24.0, horizon[2] * 0.62 + 38.0),
+                (196.0, 212.0, 232.0),
+                0.26,
             )
+            va = self.__v3_a
+            va[0], va[1], va[2] = mb_t[0], mb_t[1], mb_t[2]
+            now = self.__time
+            wave1 = np.float32(0.5) + np.float32(0.5) * np.sin(self.__cliff_p1 - np.float32(now * 0.55))
+            wave2 = np.float32(0.5) + np.float32(0.5) * np.cos(self.__cliff_p2 + np.float32(now * 0.38))
+            mist_a = np.minimum(np.float32(0.88), self.__cliff_mist_base_a * (np.float32(0.68) + np.float32(0.32) * wave1 * wave2))
+            a = mist_a[:, :, np.newaxis]
+            sl = self.__canvas[self.__cliff_y0:h]
+            sl *= (np.float32(1.0) - a)
+            sl += a * va
 
-            # Stratified dark slate cliff rock
-            rock_dark = np.array([28.0, 32.0, 42.0]) + horizon * 0.08
-            rock_lit = np.array([62.0, 68.0, 82.0]) + sun_tint * 0.10
-            cm = self.__cliff_mask
-            if np.any(cm):
-                st_v = self.__cliff_strata[cm][:, np.newaxis]
-                self.__canvas[cm] = rock_dark * (1.0 - st_v) + rock_lit * st_v
+            if len(self.__cliff_all_flat) > 0:
+                cck = self.__cliff_cache_key
+                if cck is None or cck[0] != self.__mode or abs(s_pos - cck[1]) > 0.004 or self.__cliff_cache_all is None:
+                    c_all = self.__cliff_cache_all
+                    if c_all is None or len(c_all) != len(self.__cliff_all_flat):
+                        c_all = np.empty((len(self.__cliff_all_flat), 3), dtype=np.float32)
+                        self.__cliff_cache_all = c_all
+                    nr = self.__cliff_n_rock
+                    if nr > 0:
+                        vb = self.__v3_b
+                        vb[0], vb[1], vb[2] = 28.0 + horizon[0] * 0.08, 32.0 + horizon[1] * 0.08, 42.0 + horizon[2] * 0.08
+                        vc = self.__v3_c
+                        vc[0], vc[1], vc[2] = 62.0 + sun_tint[0] * 0.10, 68.0 + sun_tint[1] * 0.10, 82.0 + sun_tint[2] * 0.10
+                        c_all[:nr] = vb * self.__cliff_rock_inv + vc * self.__cliff_rock_strata
+                    if nr < len(c_all):
+                        mc_t = self.__seasonal_moss_color(s_pos)
+                        vd = self.__v3_d
+                        vd[0], vd[1], vd[2] = mc_t[0], mc_t[1], mc_t[2]
+                        mcols = vd * self.__cliff_moss_scale
+                        np.minimum(mcols, np.float32(255.0), out=mcols)
+                        c_all[nr:] = mcols
+                    self.__cliff_cache_key = (self.__mode, s_pos)
+                self.__canvas_2d[self.__cliff_all_flat] = self.__cliff_cache_all
 
-            # Seasonal cliff moss cushions
-            moss_col = self.__seasonal_moss_color(s_pos)
-            mm = self.__cliff_moss_mask
-            if np.any(mm):
-                st_v = (0.72 + 0.38 * self.__cliff_strata[mm])[:, np.newaxis]
-                self.__canvas[mm] = np.clip(moss_col * st_v, 0.0, 255.0)
-
-    def __seasonal_moss_color(self, s_pos: float) -> np.ndarray:
+    def __seasonal_moss_color(self, s_pos: float) -> tuple[float, float, float]:
         if self.__mode == 'rebirth':
-            return np.array([82.0, 134.0, 66.0])
+            return (82.0, 134.0, 66.0)
         if s_pos < 1.0:
             return _lerp_rgb((66.0, 146.0, 62.0), (54.0, 138.0, 56.0), s_pos)
         if s_pos < 2.0:
@@ -1947,72 +2503,101 @@ class Bonsai(Screensaver):
         return _lerp_rgb((72.0, 90.0, 68.0), (88.0, 118.0, 74.0), s_pos - 3.0)
 
     def __render_pot_and_moss(
-        self, horizon: np.ndarray, sun_tint: np.ndarray, light_dir_x: float, s_pos: float
+        self,
+        horizon: tuple[float, float, float],
+        sun_tint: tuple[float, float, float],
+        light_dir_x: float,
+        s_pos: float,
     ):
-        gl = self.__glaze
-        dark = np.array(gl['dark'], dtype=np.float64)
-        base = np.array(gl['base'], dtype=np.float64)
-        lit = np.array(gl['lit'], dtype=np.float64)
-        spec = np.array(gl['spec'], dtype=np.float64)
-        foot = np.array(gl['foot'], dtype=np.float64)
+        if len(self.__pot_all_flat) == 0:
+            return
+        ck = self.__pot_cache_key
+        if (
+            ck is None
+            or ck[0] != self.__mode
+            or abs(s_pos - ck[1]) > 0.004
+            or abs(light_dir_x - ck[2]) > 0.012
+            or self.__pot_cache_all is None
+        ):
+            gl_f = self.__glaze_f32
+            dark = gl_f['dark']
+            base = gl_f['base']
+            lit = gl_f['lit']
+            spec = gl_f['spec']
+            foot = gl_f['foot']
 
-        # Ambient season lighting gently shifts ceramic brightness (warm in sun, cool in moonlit winter)
-        amb_boost = horizon * 0.09 + sun_tint * 0.07
-        if self.__mode == 'season' and s_pos >= 2.95:
-            night_cool = _smoothstep(2.95, 3.20, s_pos) * (1.0 - _smoothstep(3.86, 4.0, s_pos))
-            dark = dark * (1.0 - 0.25 * night_cool) + np.array([8.0, 14.0, 28.0]) * night_cool
-            base = base * (1.0 - 0.20 * night_cool) + np.array([12.0, 20.0, 38.0]) * night_cool
+            ab0 = horizon[0] * 0.09 + sun_tint[0] * 0.07
+            ab1 = horizon[1] * 0.09 + sun_tint[1] * 0.07
+            ab2 = horizon[2] * 0.09 + sun_tint[2] * 0.07
+            amb = self.__v3_a
+            amb[0], amb[1], amb[2] = ab0, ab1, ab2
 
-        # Specular highlight position shifts subtly across the curved ceramic glaze with light_dir_x
-        spec_u = max(-0.62, min(0.62, light_dir_x * 0.48))
+            if self.__mode == 'season' and s_pos >= 2.95:
+                night_cool = np.float32(_smoothstep(2.95, 3.20, s_pos) * (1.0 - _smoothstep(3.86, 4.0, s_pos)))
+                dark = dark * (np.float32(1.0) - np.float32(0.25) * night_cool) + self._POT_NIGHT_DARK_F32 * night_cool
+                base = base * (np.float32(1.0) - np.float32(0.20) * night_cool) + self._POT_NIGHT_BASE_F32 * night_cool
 
-        # 1. Lush domed moss mound inside the rim
-        moss_base = self.__seasonal_moss_color(s_pos)
-        for mx, my, shade, jit in self.__moss_pixels:
-            sc = max(0.35, min(1.22, 0.55 + shade * 0.55 + jit))
-            self.__canvas[my, mx, :] = np.clip(moss_base * sc + amb_boost * 0.4, 0.0, 255.0)
+            p_all = self.__pot_cache_all
+            n_all = len(self.__pot_all_flat)
+            if p_all is None or len(p_all) != n_all:
+                p_all = np.empty((n_all, 3), dtype=np.float32)
+                self.__pot_cache_all = p_all
 
-        # Tiny zen suiseki stone on moss
-        for rx, ry, r_sh in self.__zen_rock:
-            rock_c = np.array([112.0, 116.0, 124.0]) * r_sh + amb_boost * 0.5
-            self.__canvas[ry, rx, :] = np.clip(rock_c, 0.0, 255.0)
+            o_r = self.__pot_off_rock
+            o_b = self.__pot_off_body
+            o_f = self.__pot_off_foot
 
-        # 2. Glazed ceramic bonsai pot body, lip, under-lip shadow, and unglazed clay feet!
-        for px, py, role, u in self.__pot_pixels:
-            if role == 'foot':
-                col = foot * 0.85 + amb_boost * 0.25
-            else:
-                # Cylindrical glaze shading across u in [-1, 1]
-                curve_lit = max(0.0, min(1.0, 0.54 + u * light_dir_x * 0.36 - (u * u) * 0.32))
-                if curve_lit < 0.45:
-                    col = _lerp_rgb(dark, base, curve_lit / 0.45)
-                else:
-                    col = _lerp_rgb(base, lit, (curve_lit - 0.45) / 0.55)
+            if o_r > 0:
+                mc_t = self.__seasonal_moss_color(s_pos)
+                vb = self.__v3_b
+                vb[0], vb[1], vb[2] = mc_t[0], mc_t[1], mc_t[2]
+                vc = self.__v3_c
+                vc[0], vc[1], vc[2] = ab0 * 0.4, ab1 * 0.4, ab2 * 0.4
+                mcols = vb * self.__moss_scale + vc
+                np.minimum(mcols, np.float32(255.0), out=mcols)
+                p_all[:o_r] = mcols
 
-                # Glaze specular gleam
-                sp_d = abs(u - spec_u)
-                if sp_d < 0.26:
-                    sp_w = (1.0 - sp_d / 0.26) ** 2
-                    col = _lerp_rgb(col, spec, sp_w * (0.72 if role == 'rim' else 0.52))
+            if o_b > o_r:
+                vc = self.__v3_c
+                vc[0], vc[1], vc[2] = ab0 * 0.5, ab1 * 0.5, ab2 * 0.5
+                rcols = self.__rock_base_rgb + vc
+                np.minimum(rcols, np.float32(255.0), out=rcols)
+                p_all[o_r:o_b] = rcols
 
-                if role == 'rim':
-                    col = col * 1.14 + amb_boost * 0.55
-                elif role == 'under_rim':
-                    # Crisp 1px shadow directly underneath overhanging flanged lip!
-                    col = col * 0.62
-                else:
-                    col = col + amb_boost * 0.35
+            if o_f > o_b:
+                spec_u = max(-0.62, min(0.62, light_dir_x * 0.48))
+                curve_lit = np.clip(self.__pot_u2_base + self.__pot_u * np.float32(light_dir_x * 0.36), np.float32(0.0), np.float32(1.0))
+                t_lo = (np.minimum(curve_lit, np.float32(0.45)) * np.float32(1.0 / 0.45))[:, np.newaxis]
+                t_hi = (np.maximum(curve_lit - np.float32(0.45), np.float32(0.0)) * np.float32(1.0 / 0.55))[:, np.newaxis]
+                cols = dark + (base - dark) * t_lo + (lit - base) * t_hi
 
-            self.__canvas[py, px, :] = np.clip(col, 0.0, 255.0)
+                sp_w = np.maximum(np.float32(0.0), np.float32(1.0) - np.abs(self.__pot_u - np.float32(spec_u)) * np.float32(1.0 / 0.26))
+                sp_a = (sp_w * sp_w * self.__pot_spec_mult)[:, np.newaxis]
+                cols = cols * (np.float32(1.0) - sp_a) + spec * sp_a
 
-    def __render_bonsai_tree(
-        self, s_pos: float, sun_tint: np.ndarray, horizon: np.ndarray, light_dir_x: float
-    ):
+                cols *= self.__pot_role_scale
+                cols += amb * self.__pot_amb_scale
+                np.minimum(cols, np.float32(255.0), out=cols)
+                p_all[o_b:o_f] = cols
+
+            if n_all > o_f:
+                vd = self.__v3_d
+                vd[0] = min(255.0, max(0.0, float(foot[0]) * 0.85 + ab0 * 0.25))
+                vd[1] = min(255.0, max(0.0, float(foot[1]) * 0.85 + ab1 * 0.25))
+                vd[2] = min(255.0, max(0.0, float(foot[2]) * 0.85 + ab2 * 0.25))
+                p_all[o_f:] = vd
+
+            self.__pot_cache_key = (self.__mode, s_pos, light_dir_x)
+
+        self.__canvas_2d[self.__pot_all_flat] = self.__pot_cache_all
+
+    def __render_bonsai_tree(self, s_pos: float, light_dir_x: float):
         """Render gnarled trunk, sculpted seasonal canopy pads, hanging fronds, and pinecones."""
         if self.__mode == 'rebirth' and self.__rebirth_dissolve >= 0.99:
             return
 
         sp = self.__species
+        sp_f = self.__species_f32
         growth = self.__growth
         dissolve = self.__rebirth_dissolve
         tree_alpha = max(0.0, 1.0 - dissolve)
@@ -2025,42 +2610,61 @@ class Bonsai(Screensaver):
             elif s_pos >= 2.95:
                 night_w = _smoothstep(2.95, 3.22, s_pos) * (1.0 - _smoothstep(3.86, 4.0, s_pos)) * 0.65
 
-        # 1. GNARLED BARK TRUNK & BRANCHES (Vectorized!)
-        if len(self.__wood_x) > 0:
-            visible = self.__wood_grow <= growth
-            if dissolve > 0.01:
-                # Dissolve gracefully from outer tips inward during rebirth thaw!
-                visible = visible & (self.__wood_grow <= (1.0 - dissolve * 1.08))
-            if np.any(visible):
-                wx = self.__wood_x[visible]
-                wy = self.__wood_y[visible]
-                wsh = np.clip(self.__wood_shade[visible] + self.__wood_tex[visible] + light_dir_x * 0.08, 0.0, 1.0)
+        c2 = self.__canvas_2d
+        vs = self.__v3_sun
+        vh = self.__v3_horizon
 
-                b_dark = np.array(sp['bark_dark'], dtype=np.float64)
-                b_mid = np.array(sp['bark_mid'], dtype=np.float64)
-                b_light = np.array(sp['bark_light'], dtype=np.float64)
-
-                if night_w > 0.02:
-                    moon_rim = np.array([78.0, 96.0, 134.0])
-                    b_dark = b_dark * (1.0 - night_w * 0.38) + np.array([8.0, 12.0, 26.0]) * night_w
-                    b_light = b_light * (1.0 - night_w * 0.30) + moon_rim * (night_w * 0.52)
-
-                lo = np.clip(wsh / 0.52, 0.0, 1.0)[:, np.newaxis]
-                hi = np.clip((wsh - 0.52) / 0.48, 0.0, 1.0)[:, np.newaxis]
-                cols = np.where(
-                    (wsh <= 0.52)[:, np.newaxis],
-                    b_dark * (1.0 - lo) + b_mid * lo,
-                    b_mid * (1.0 - hi) + b_light * hi,
-                )
-                cols += sun_tint * (0.06 * (1.0 - night_w))
-
-                # Subtle golden shimmer along dissolving edge during rebirth
-                if dissolve > 0.02:
-                    edge_dist = np.abs(self.__wood_grow[visible] - (1.0 - dissolve * 1.08))
-                    glow = np.clip(1.0 - edge_dist / 0.10, 0.0, 1.0)[:, np.newaxis]
-                    cols = cols * (1.0 - glow) + np.array([255.0, 214.0, 122.0]) * glow
-
-                self.__canvas[wy, wx, :] = np.clip(cols, 0.0, 255.0)
+        # 1. GNARLED BARK TRUNK & BRANCHES (Vectorized float32 with full-grown cache!)
+        if len(self.__wood_flat) > 0:
+            if growth >= 1.0 and dissolve <= 0.01:
+                wck = self.__wood_cache_key
+                if (
+                    wck is None
+                    or wck[0] != self.__mode
+                    or abs(s_pos - wck[1]) > 0.004
+                    or abs(light_dir_x - wck[2]) > 0.012
+                    or self.__wood_cache_rgb is None
+                ):
+                    wsh = np.clip(self.__wood_base_sh + np.float32(light_dir_x * 0.08), np.float32(0.0), np.float32(1.0))
+                    b_dark = sp_f['bark_dark']
+                    b_mid = sp_f['bark_mid']
+                    b_light = sp_f['bark_light']
+                    if night_w > 0.02:
+                        nw = np.float32(night_w)
+                        b_dark = b_dark * (np.float32(1.0) - nw * np.float32(0.38)) + self._BARK_NIGHT_DARK_F32 * nw
+                        b_light = b_light * (np.float32(1.0) - nw * np.float32(0.30)) + self._BARK_MOON_RIM_F32 * (nw * np.float32(0.52))
+                    t_lo = (np.minimum(wsh, np.float32(0.52)) * np.float32(1.0 / 0.52))[:, np.newaxis]
+                    t_hi = (np.maximum(wsh - np.float32(0.52), np.float32(0.0)) * np.float32(1.0 / 0.48))[:, np.newaxis]
+                    cols = b_dark + (b_mid - b_dark) * t_lo + (b_light - b_mid) * t_hi
+                    cols += vs * np.float32(0.06 * (1.0 - night_w))
+                    np.minimum(cols, np.float32(255.0), out=cols)
+                    self.__wood_cache_rgb = cols
+                    self.__wood_cache_key = (self.__mode, s_pos, light_dir_x)
+                c2[self.__wood_flat] = self.__wood_cache_rgb
+            else:
+                visible = self.__wood_grow <= np.float32(growth)
+                if dissolve > 0.01:
+                    visible = visible & (self.__wood_grow <= np.float32(1.0 - dissolve * 1.08))
+                if np.any(visible):
+                    w_flat = self.__wood_flat[visible]
+                    wsh = np.clip(self.__wood_base_sh[visible] + np.float32(light_dir_x * 0.08), np.float32(0.0), np.float32(1.0))
+                    b_dark = sp_f['bark_dark']
+                    b_mid = sp_f['bark_mid']
+                    b_light = sp_f['bark_light']
+                    if night_w > 0.02:
+                        nw = np.float32(night_w)
+                        b_dark = b_dark * (np.float32(1.0) - nw * np.float32(0.38)) + self._BARK_NIGHT_DARK_F32 * nw
+                        b_light = b_light * (np.float32(1.0) - nw * np.float32(0.30)) + self._BARK_MOON_RIM_F32 * (nw * np.float32(0.52))
+                    t_lo = (np.minimum(wsh, np.float32(0.52)) * np.float32(1.0 / 0.52))[:, np.newaxis]
+                    t_hi = (np.maximum(wsh - np.float32(0.52), np.float32(0.0)) * np.float32(1.0 / 0.48))[:, np.newaxis]
+                    cols = b_dark + (b_mid - b_dark) * t_lo + (b_light - b_mid) * t_hi
+                    cols += vs * np.float32(0.06 * (1.0 - night_w))
+                    if dissolve > 0.02:
+                        edge_dist = np.abs(self.__wood_grow[visible] - np.float32(1.0 - dissolve * 1.08))
+                        glow = np.clip(np.float32(1.0) - edge_dist * np.float32(10.0), np.float32(0.0), np.float32(1.0))[:, np.newaxis]
+                        cols = cols * (np.float32(1.0) - glow) + self._DISSOLVE_GLOW_F32 * glow
+                    np.minimum(cols, np.float32(255.0), out=cols)
+                    c2[w_flat] = cols
 
         # If in winter (deciduous species bare) or dissolving, skip deciduous foliage
         if dissolve > 0.01:
@@ -2068,160 +2672,260 @@ class Bonsai(Screensaver):
         if self.__mode == 'season' and s_pos >= 2.98 and not sp['evergreen']:
             return
 
-        # 2. SCULPTED FOLIAGE CLOUD PADS (Vectorized 3D shading + leaf-by-leaf seasonal morph!)
-        if len(self.__leaf_x) > 0:
-            # During early spring / rebirth growth, leaves bloom progressively!
-            bloom_prog = _smoothstep(0.0, 0.24, s_pos) if self.__mode == 'season' else 0.15
-            alive = (self.__leaf_grow <= growth) & (~self.__leaf_dropped)
-            if self.__mode == 'season' and s_pos < 0.22:
-                alive = alive & (self.__leaf_bloom <= (0.45 + 0.55 * bloom_prog))
-            if np.any(alive):
-                lx = self.__leaf_x[alive]
-                ly = self.__leaf_y[alive]
-                lsh = np.clip(self.__leaf_shade[alive] + self.__leaf_jitter[alive], 0.0, 1.0)
+        # 2. SCULPTED FOLIAGE CLOUD PADS (Precomputed Spring/Summer RGBs + cached shedding subset!)
+        if self.__n_leaves > 0:
+            early_bloom = (self.__mode == 'season' and s_pos < 0.22)
+            full_alive = (growth >= 1.0) and (self.__n_dropped == 0) and (not early_bloom)
 
-                # Base Spring & Summer 3-stop volumetric pad colors
-                sp_d = np.array(sp['spring_dark'], dtype=np.float64)
-                sp_m = np.array(sp['spring_mid'], dtype=np.float64)
-                sp_l = np.array(sp['spring_light'], dtype=np.float64)
-                su_d = np.array(sp['summer_dark'], dtype=np.float64)
-                su_m = np.array(sp['summer_mid'], dtype=np.float64)
-                su_l = np.array(sp['summer_light'], dtype=np.float64)
+            if full_alive:
+                l_flat = self.__leaf_flat
+                l_spr = self.__leaf_spring_rgb
+                l_sum = self.__leaf_summer_rgb
+                l_sway = self.__leaf_sway_phase
+                l_lsh006 = self.__leaf_lsh_006
+                l_aut_off = self.__leaf_aut_off
+                l_aut_cols = self.__leaf_aut_cols
+                acc_idx = self.__leaf_accent_idx
+                acc_mask = None
+            elif growth >= 1.0 and not early_bloom:
+                if self.__active_leaf_dirty:
+                    keep = ~self.__leaf_dropped
+                    self.__act_leaf_flat = self.__leaf_flat[keep]
+                    self.__act_leaf_spring = self.__leaf_spring_rgb[keep]
+                    self.__act_leaf_summer = self.__leaf_summer_rgb[keep]
+                    self.__act_leaf_sway = self.__leaf_sway_phase[keep]
+                    self.__act_leaf_lsh_006 = self.__leaf_lsh_006[keep]
+                    self.__act_leaf_aut_off = self.__leaf_aut_off[keep]
+                    self.__act_leaf_aut_cols = self.__leaf_aut_cols[keep]
+                    self.__active_leaf_dirty = False
+                l_flat = self.__act_leaf_flat
+                l_spr = self.__act_leaf_spring
+                l_sum = self.__act_leaf_summer
+                l_sway = self.__act_leaf_sway
+                l_lsh006 = self.__act_leaf_lsh_006
+                l_aut_off = self.__act_leaf_aut_off
+                l_aut_cols = self.__act_leaf_aut_cols
+                acc_idx = None
+                acc_mask = None
+            else:
+                bloom_prog = _smoothstep(0.0, 0.24, s_pos) if self.__mode == 'season' else 0.15
+                alive = (self.__leaf_grow <= np.float32(growth)) & (~self.__leaf_dropped)
+                if early_bloom:
+                    alive = alive & (self.__leaf_bloom <= np.float32(0.45 + 0.55 * bloom_prog))
+                l_flat = self.__leaf_flat[alive]
+                l_spr = self.__leaf_spring_rgb[alive]
+                l_sum = self.__leaf_summer_rgb[alive]
+                l_sway = self.__leaf_sway_phase[alive]
+                l_lsh006 = self.__leaf_lsh_006[alive]
+                l_aut_off = self.__leaf_aut_off[alive]
+                l_aut_cols = self.__leaf_aut_cols[alive]
+                acc_idx = None
+                acc_mask = self.__leaf_is_accent[alive]
 
-                # Smooth Spring -> Summer blend across s_pos [0.76, 1.14]
-                if self.__mode == 'rebirth':
-                    sp_to_su = 0.0
+            if len(l_flat) > 0:
+                sp_to_su = 0.0 if self.__mode == 'rebirth' else _smoothstep(0.76, 1.14, s_pos)
+                if sp_to_su <= 0.0:
+                    cols = l_spr.copy()
+                elif sp_to_su >= 1.0:
+                    cols = l_sum.copy()
                 else:
-                    sp_to_su = _smoothstep(0.76, 1.14, s_pos)
-
-                c_d = sp_d * (1.0 - sp_to_su) + su_d * sp_to_su
-                c_m = sp_m * (1.0 - sp_to_su) + su_m * sp_to_su
-                c_l = sp_l * (1.0 - sp_to_su) + su_l * sp_to_su
-
-                lo = np.clip(lsh / 0.52, 0.0, 1.0)[:, np.newaxis]
-                hi = np.clip((lsh - 0.52) / 0.48, 0.0, 1.0)[:, np.newaxis]
-                cols = np.where(
-                    (lsh <= 0.52)[:, np.newaxis],
-                    c_d * (1.0 - lo) + c_m * lo,
-                    c_m * (1.0 - hi) + c_l * hi,
-                )
+                    s2s = np.float32(sp_to_su)
+                    cols = l_spr * (np.float32(1.0) - s2s) + l_sum * s2s
 
                 # Spring blossom stamen/petal accents on sunlit crown pixels!
                 if sp_to_su < 0.85:
-                    acc_mask = self.__leaf_is_accent[alive]
-                    if np.any(acc_mask):
-                        acc_col = np.array(sp['spring_accent'], dtype=np.float64)
-                        acc_w = (1.0 - sp_to_su) * (0.65 + 0.35 * math.sin(self.__time * 2.2))
-                        cols[acc_mask] = cols[acc_mask] * (1.0 - acc_w * 0.72) + acc_col * (acc_w * 0.72)
+                    acc_a = np.float32((1.0 - sp_to_su) * (0.65 + 0.35 * math.sin(self.__time * 2.2)) * 0.72)
+                    acc_col = sp_f['spring_accent'] * acc_a
+                    inv_acc = np.float32(1.0) - acc_a
+                    if acc_idx is not None:
+                        if len(acc_idx) > 0:
+                            cols[acc_idx] = cols[acc_idx] * inv_acc + acc_col
+                    elif acc_mask is not None and np.any(acc_mask):
+                        cols[acc_mask] = cols[acc_mask] * inv_acc + acc_col
 
                 # Subtle living wind shimmer across sunlit leaf tops!
-                shimmer = np.sin(self.__time * 2.6 + self.__leaf_sway_phase[alive]) * (0.04 + 0.03 * abs(self.__wind_gust))
-                cols *= (1.0 + shimmer)[:, np.newaxis]
+                sh_amp = np.float32(0.04 + 0.03 * abs(self.__wind_gust))
+                shimmer = np.float32(1.0) + np.sin(np.float32(self.__time * 2.6) + l_sway) * sh_amp
+                cols *= shimmer[:, np.newaxis]
 
                 # Leaf-by-leaf Fiery Autumn transformation (s_pos in [1.96, 3.0))!
                 if self.__mode == 'season' and s_pos >= 1.96:
                     aut_prog = _smoothstep(1.98, 2.60, s_pos)
                     if sp['evergreen']:
-                        # Evergreen Black Pine shifts only lightly in autumn, staying rich pine green in winter!
                         aut_env = aut_prog * (1.0 - _smoothstep(2.92, 3.15, s_pos)) * 0.42
                     else:
                         aut_env = 1.0
-                    # Each leaf transitions organically when aut_prog crosses its personal autumn_thresh
-                    lat = self.__leaf_autumn[alive]
-                    leaf_aut_w = np.clip((aut_prog - lat * 0.72) / 0.28, 0.0, 1.0) * aut_env
-                    if np.any(leaf_aut_w > 0.01):
-                        aut_pal_arr = np.array(sp['autumn_pal'], dtype=np.float64)
-                        target_aut = aut_pal_arr[self.__leaf_pal[alive] % len(aut_pal_arr)]
-                        # Preserve 3D volumetric pad shading (deep shadow underside -> radiant sunlit crown!)
-                        shade_scale = (0.48 + 0.66 * lsh)[:, np.newaxis]
-                        aut_cols = np.clip(target_aut * shade_scale, 0.0, 255.0)
+                    leaf_aut_w = np.clip((np.float32(aut_prog) - l_aut_off) * np.float32(1.0 / 0.28), np.float32(0.0), np.float32(1.0)) * np.float32(aut_env)
+                    if float(leaf_aut_w.max()) > 0.01:
                         w_a = leaf_aut_w[:, np.newaxis]
-                        cols = cols * (1.0 - w_a) + aut_cols * w_a
+                        cols *= (np.float32(1.0) - w_a)
+                        cols += l_aut_cols * w_a
 
-                # Summer golden hour / rain / twilight / winter moonlight atmospheric color grading
+                # Summer rain / twilight / winter moonlight atmospheric color grading
                 if self.__rain_intensity > 0.05:
-                    # Wet rich deeper emerald during summer rain
-                    cols *= (1.0 - self.__rain_intensity * 0.18)
+                    cols *= np.float32(1.0 - self.__rain_intensity * 0.18)
                 if night_w > 0.02:
+                    nw = np.float32(night_w)
                     if sp['evergreen'] and s_pos >= 2.95:
-                        # Iconic dark winter pine emerald beneath crisp silver moonlight
-                        cols = cols * (1.0 - night_w * 0.42) + np.array([12.0, 28.0, 42.0]) * (night_w * 0.48)
+                        cols *= (np.float32(1.0) - nw * np.float32(0.42))
+                        cols += self._PINE_NIGHT_F32 * (nw * np.float32(0.48))
                     else:
-                        cols = cols * (1.0 - night_w * 0.48) + horizon * (night_w * 0.14)
+                        cols *= (np.float32(1.0) - nw * np.float32(0.48))
+                        cols += vh * (nw * np.float32(0.14))
                 else:
-                    cols += sun_tint * (0.06 * lsh)[:, np.newaxis]
+                    cols += l_lsh006 * vs
 
-                self.__canvas[ly, lx, :] = np.clip(cols * tree_alpha, 0.0, 255.0)
+                if tree_alpha < 0.9999:
+                    cols *= np.float32(tree_alpha)
+                np.minimum(cols, np.float32(255.0), out=cols)
+                c2[l_flat] = cols
 
         # 3. HANGING SPECIES FEATURES (Weeping Willow curtains, Wisteria moon-blossom racemes, Pine cones!)
-        if sp['hanging'] == 'willow':
-            self.__render_willow_fronds(s_pos, night_w, sun_tint)
-        elif sp['hanging'] == 'wisteria':
-            self.__render_wisteria_racemes(s_pos, night_w)
-        elif sp['hanging'] == 'cones' and self.__mode == 'season' and 0.95 <= s_pos <= 3.25:
+        hanging = sp['hanging']
+        if hanging == 'willow':
+            self.__render_willow_fronds(s_pos, night_w)
+        elif hanging == 'wisteria':
+            self.__render_wisteria_racemes(s_pos)
+        elif hanging == 'cones' and self.__mode == 'season' and 0.95 <= s_pos <= 3.25 and len(self.__cone_flat) > 0:
             cone_vis = _smoothstep(0.95, 1.25, s_pos) * (1.0 - _smoothstep(2.95, 3.25, s_pos))
             if cone_vis > 0.05:
-                for cn in self.__pine_cones:
-                    if growth >= cn['grow_t']:
-                        c_col = np.array([218.0, 152.0, 56.0]) * (1.0 - night_w * 0.35)
-                        self.__canvas[cn['y'], cn['x'], :] = (
-                            self.__canvas[cn['y'], cn['x'], :] * (1.0 - cone_vis) + c_col * cone_vis
-                        )
+                c_flat = self.__cone_flat if growth >= 1.0 else self.__cone_flat[self.__cone_grow <= np.float32(growth)]
+                if len(c_flat) > 0:
+                    cv = np.float32(cone_vis)
+                    c_col = self._CONE_COL_F32 * np.float32((1.0 - night_w * 0.35) * cone_vis)
+                    c2[c_flat] = c2[c_flat] * (np.float32(1.0) - cv) + c_col
 
-    def __render_willow_fronds(self, s_pos: float, night_w: float, sun_tint: np.ndarray):
-        """Graceful drooping chartreuse/emerald -> golden weeping willow curtains swaying in the breeze."""
-        if self.__mode == 'season' and s_pos >= 2.96:
+    def __rebuild_frond_sample_cache(self, steps: np.ndarray, is_wisteria: bool, is_full: bool = False):
+        """Rebuild flattened per-sample arrays only when integer frond step counts change."""
+        self.__fr_cache_steps = steps.copy()
+        self.__fr_cache_is_full = is_full
+        n_fr = len(steps)
+        total = int(steps.sum())
+        if total == 0:
+            self.__fr_s_fidx = np.empty(0, dtype=np.intp)
             return
+
+        fidx = np.empty(total, dtype=np.intp)
+        u_arr = np.empty(total, dtype=np.float32)
+        unit_lut = self._UNIT_LINSPACE
+        pos = 0
+        for i in range(n_fr):
+            st = int(steps[i])
+            if st <= 0:
+                continue
+            fidx[pos:pos + st] = i
+            if st < len(unit_lut):
+                u_arr[pos:pos + st] = unit_lut[st]
+            else:
+                u_arr[pos:pos + st] = np.linspace(0.0, 1.0, st, dtype=np.float32)
+            pos += st
+
+        self.__fr_s_fidx = fidx
+        self.__fr_s_u = u_arr
+        self.__fr_s_1mu = (np.float32(1.0) - u_arr).astype(np.float32)
+        self.__fr_s_u2_sx = (u_arr * u_arr * np.float32(self.__sx)).astype(np.float32)
+        self.__fr_s_bx = self.__fr_x[fidx]
+        self.__fr_s_by = self.__fr_y[fidx]
+        if is_full:
+            self.__fr_s_fy_full = (self.__fr_s_by + u_arr * self.__fr_len_full[fidx]).astype(np.float32)
+
+        if is_wisteria:
+            self.__fr_s_ph_u = (self.__fr_phase[fidx] - u_arr * np.float32(1.4)).astype(np.float32)
+            lo_t = np.minimum(u_arr * np.float32(1.6), np.float32(1.0))[:, np.newaxis]
+            hi_t = np.clip((u_arr - np.float32(0.62)) * np.float32(1.0 / 0.38), np.float32(0.0), np.float32(1.0))[:, np.newaxis]
+            c_lo = self._WIST_TOP_F32 * (np.float32(1.0) - lo_t) + self._WIST_MID_F32 * lo_t
+            c_hi = self._WIST_MID_F32 * (np.float32(1.0) - hi_t) + self._WIST_TIP_F32 * hi_t
+            self.__fr_s_base_col = np.where((u_arr < np.float32(0.62))[:, np.newaxis], c_lo, c_hi).astype(np.float32)
+            self.__fr_s_glow_u = np.where(u_arr > np.float32(0.45), u_arr * np.float32(0.32), np.float32(0.0)).astype(np.float32)
+        else:
+            self.__fr_s_ph_u = (self.__fr_phase[fidx] - u_arr * np.float32(1.6)).astype(np.float32)
+            self.__fr_s_alpha = (np.float32(0.90) - u_arr * np.float32(0.14)).astype(np.float32)
+
+    def __render_willow_fronds(self, s_pos: float, night_w: float):
+        """Graceful drooping chartreuse/emerald -> golden weeping willow curtains swaying in the breeze."""
+        if self.__n_fronds == 0 or (self.__mode == 'season' and s_pos >= 2.96):
+            return
+
+        growth = self.__growth
         sp_to_su = 0.0 if self.__mode == 'rebirth' else _smoothstep(0.76, 1.15, s_pos)
         aut_prog = _smoothstep(2.00, 2.65, s_pos) if (self.__mode == 'season' and s_pos >= 2.00) else 0.0
         shed_prog = _smoothstep(2.35, 2.94, s_pos) if (self.__mode == 'season' and s_pos >= 2.35) else 0.0
 
-        spring_top = np.array([108.0, 184.0, 68.0])
-        spring_tip = np.array([204.0, 244.0, 126.0])
-        summer_top = np.array([44.0, 134.0, 64.0])
-        summer_tip = np.array([138.0, 224.0, 108.0])
-        aut_top = np.array([206.0, 146.0, 32.0])
-        aut_tip = np.array([255.0, 226.0, 96.0])
+        if growth >= 1.0 and shed_prog <= 0.0:
+            if not self.__fr_cache_is_full:
+                self.__rebuild_frond_sample_cache(self.__fr_full_steps, is_wisteria=False, is_full=True)
+            if len(self.__fr_s_fidx) == 0:
+                return
+            fidx = self.__fr_s_fidx
+            s_u = self.__fr_s_u
+            fy = self.__fr_s_fy_full
+        else:
+            active = (self.__fr_grow <= np.float32(growth)) & (np.float32(shed_prog) <= self.__fr_drop)
+            if not np.any(active):
+                return
+            if shed_prog > 0.0:
+                rem_frac = np.float32(1.0) - np.maximum(
+                    np.float32(0.0),
+                    (np.float32(shed_prog) - self.__fr_drop * np.float32(0.65)) / np.maximum(np.float32(0.15), self.__fr_drop * np.float32(0.35)),
+                ) * np.float32(0.55)
+            else:
+                rem_frac = np.float32(1.0)
+            if growth >= 1.0:
+                f_len = self.__fr_len_full * rem_frac
+            else:
+                g_sc = np.clip((np.float32(growth) - self.__fr_grow + np.float32(0.08)) * np.float32(6.0), np.float32(0.25), np.float32(1.0))
+                f_len = self.__fr_len * g_sc * rem_frac
+            steps = np.where(active, np.maximum(2, np.rint(f_len * np.float32(1.4)).astype(np.int32)), 0)
+            if self.__fr_cache_steps is None or not np.array_equal(steps, self.__fr_cache_steps):
+                self.__rebuild_frond_sample_cache(steps, is_wisteria=False, is_full=False)
+            if len(self.__fr_s_fidx) == 0:
+                return
+            fidx = self.__fr_s_fidx
+            s_u = self.__fr_s_u
+            fy = self.__fr_s_by + s_u * f_len[fidx]
 
-        now = self.__time
-        wind = self.__wind_gust
-        for fr in self.__hanging_fronds:
-            if self.__growth < fr['grow_t']:
-                continue
-            if shed_prog > fr['drop_t']:
-                continue
-            # Shorten gracefully as autumn sheds lower curtain tips
-            rem_frac = 1.0 - max(0.0, (shed_prog - fr['drop_t'] * 0.65) / max(0.15, fr['drop_t'] * 0.35)) * 0.55
-            f_len = fr['len'] * max(0.25, min(1.0, (self.__growth - fr['grow_t'] + 0.08) * 6.0)) * rem_frac
-            steps = max(2, int(round(f_len * 1.4)))
+        fx = self.__fr_s_bx + (
+            np.sin(np.float32(self.__time * 2.1) + self.__fr_s_ph_u) * np.float32(0.55) + np.float32(self.__wind_gust * 0.72)
+        ) * self.__fr_s_u2_sx
 
-            fr_aut = max(0.0, min(1.0, (aut_prog - fr['autumn_t'] * 0.65) / 0.35))
-            c_top = _lerp_rgb(spring_top, summer_top, sp_to_su)
-            c_tip = _lerp_rgb(spring_tip, summer_tip, sp_to_su)
-            if fr_aut > 0.01:
-                c_top = _lerp_rgb(c_top, aut_top, fr_aut)
-                c_tip = _lerp_rgb(c_tip, aut_tip, fr_aut)
+        s2s = np.float32(sp_to_su)
+        inv_s = np.float32(1.0) - s2s
+        base_top = self._WILLOW_SPR_TOP_F32 * inv_s + self._WILLOW_SUM_TOP_F32 * s2s
+        base_tip = self._WILLOW_SPR_TIP_F32 * inv_s + self._WILLOW_SUM_TIP_F32 * s2s
 
-            for s in range(steps):
-                u = s / float(max(1, steps - 1))
-                # Fluid travelling wind-wave sway down each hanging frond!
-                sway = (math.sin(now * 2.1 + fr['phase'] - u * 1.6) * 0.55 + wind * 0.72) * (u * u) * self.__sx
-                fx = fr['x'] + sway
-                fy = fr['y'] + u * f_len
-                if fy >= self.__table_y - 0.8:
-                    break
-                col = c_top * (1.0 - u) + c_tip * u
-                if night_w > 0.02:
-                    col = col * (1.0 - night_w * 0.45)
-                else:
-                    col = col + sun_tint * (0.05 * u)
-                self.__blend_subpixel(fx, fy, np.clip(col, 0.0, 255.0), 0.90 - u * 0.14)
+        if aut_prog > 0.01:
+            fr_aut = np.clip((np.float32(aut_prog) - self.__fr_aut * np.float32(0.65)) * np.float32(1.0 / 0.35), np.float32(0.0), np.float32(1.0))[:, np.newaxis]
+            inv_a = np.float32(1.0) - fr_aut
+            fr_top = base_top * inv_a + self._WILLOW_AUT_TOP_F32 * fr_aut
+            fr_tip = base_tip * inv_a + self._WILLOW_AUT_TIP_F32 * fr_aut
+            cols = fr_top[fidx] * self.__fr_s_1mu[:, np.newaxis] + fr_tip[fidx] * s_u[:, np.newaxis]
+        else:
+            cols = base_top * self.__fr_s_1mu[:, np.newaxis] + base_tip * s_u[:, np.newaxis]
 
-    def __render_wisteria_racemes(self, s_pos: float, night_w: float):
+        if night_w > 0.02:
+            cols *= np.float32(1.0 - night_w * 0.45)
+        else:
+            cols += (s_u * np.float32(0.05))[:, np.newaxis] * self.__v3_sun
+        np.minimum(cols, np.float32(255.0), out=cols)
+
+        y_lim = np.float32(self.__table_y - 0.8)
+        s_alpha = self.__fr_s_alpha
+        if float(fy.max()) >= float(y_lim):
+            keep = fy < y_lim
+            if not np.any(keep):
+                return
+            fx = fx[keep]
+            fy = fy[keep]
+            cols = cols[keep]
+            s_alpha = s_alpha[keep]
+
+        self.__splat_blend_batch(fx, fy, cols, s_alpha)
+
+    def __render_wisteria_racemes(self, s_pos: float):
         """Cascading lavender-violet wisteria flower clusters that softly glow in summer twilight!"""
-        if self.__mode == 'season' and s_pos >= 2.75:
+        if self.__n_fronds == 0 or (self.__mode == 'season' and s_pos >= 2.75):
             return
-        # Peak vibrant racemes in Spring, lingering moon-blossom glow in Summer twilight!
+
         if self.__mode == 'rebirth':
             raceme_vis = 0.55
             glow = 0.25
@@ -2229,7 +2933,6 @@ class Bonsai(Screensaver):
             raceme_vis = 0.45 + 0.55 * _smoothstep(0.0, 0.28, s_pos)
             glow = 0.18
         elif s_pos < 2.0:
-            # Fade gently through hot midday, then softly re-illuminate during Summer Twilight!
             twilight = _smoothstep(1.52, 1.82, s_pos)
             raceme_vis = max(0.38, 0.88 - (s_pos - 1.0) * 0.52 + twilight * 0.48)
             glow = 0.12 + twilight * 0.88
@@ -2240,85 +2943,257 @@ class Bonsai(Screensaver):
         if raceme_vis <= 0.04:
             return
 
-        c_top = np.array([124.0, 62.0, 198.0])
-        c_mid = np.array([186.0, 128.0, 252.0])
-        c_tip = np.array([242.0, 224.0, 255.0])
-        now = self.__time
-        wind = self.__wind_gust
+        growth = self.__growth
+        if growth >= 1.0 and raceme_vis >= 0.9999:
+            if not self.__fr_cache_is_full:
+                self.__rebuild_frond_sample_cache(self.__fr_full_steps, is_wisteria=True, is_full=True)
+            if len(self.__fr_s_fidx) == 0:
+                return
+            fidx = self.__fr_s_fidx
+            fy = self.__fr_s_fy_full
+        else:
+            if growth >= 1.0:
+                f_len = self.__fr_len_full * np.float32(raceme_vis)
+                steps = np.maximum(2, np.rint(f_len * np.float32(1.35)).astype(np.int32))
+            else:
+                active = self.__fr_grow <= np.float32(growth)
+                if not np.any(active):
+                    return
+                g_sc = np.minimum(np.float32(1.0), (np.float32(growth) - self.__fr_grow + np.float32(0.08)) * np.float32(6.0))
+                f_len = self.__fr_len * np.float32(raceme_vis) * g_sc
+                steps = np.where(active, np.maximum(2, np.rint(f_len * np.float32(1.35)).astype(np.int32)), 0)
 
-        for fr in self.__hanging_fronds:
-            if self.__growth < fr['grow_t']:
-                continue
-            f_len = fr['len'] * raceme_vis * min(1.0, (self.__growth - fr['grow_t'] + 0.08) * 6.0)
-            steps = max(2, int(round(f_len * 1.35)))
-            pulse = 0.86 + 0.14 * math.sin(now * 2.4 + fr['phase'])
-            for s in range(steps):
-                u = s / float(max(1, steps - 1))
-                sway = (math.sin(now * 1.9 + fr['phase'] - u * 1.4) * 0.42 + wind * 0.55) * (u * u) * self.__sx
-                fx = fr['x'] + sway
-                fy = fr['y'] + u * f_len
-                if fy >= self.__table_y - 0.8:
-                    break
-                col = _lerp_rgb(c_top, c_mid, u * 1.6) if u < 0.62 else _lerp_rgb(c_mid, c_tip, (u - 0.62) / 0.38)
-                self.__blend_subpixel(fx, fy, col * pulse, 0.92 * min(1.0, raceme_vis + 0.15))
-                # Soft ethereal moon-blossom glow halo at twilight/night!
-                if glow > 0.25 and u > 0.45:
-                    g_amt = glow * pulse * 0.32 * u
-                    self.__add_subpixel(fx, fy, (col[0] * g_amt, col[1] * g_amt, col[2] * g_amt))
+            if self.__fr_cache_steps is None or not np.array_equal(steps, self.__fr_cache_steps):
+                self.__rebuild_frond_sample_cache(steps, is_wisteria=True, is_full=False)
+            if len(self.__fr_s_fidx) == 0:
+                return
+            fidx = self.__fr_s_fidx
+            fy = self.__fr_s_by + self.__fr_s_u * f_len[fidx]
+
+        fx = self.__fr_s_bx + (
+            np.sin(np.float32(self.__time * 1.9) + self.__fr_s_ph_u) * np.float32(0.42) + np.float32(self.__wind_gust * 0.55)
+        ) * self.__fr_s_u2_sx
+
+        pulse = np.float32(0.86) + np.float32(0.14) * np.sin(np.float32(self.__time * 2.4) + self.__fr_phase)
+        cols = self.__fr_s_base_col * pulse[fidx, np.newaxis]
+        glow_w = (self.__fr_s_glow_u * np.float32(glow)) if glow > 0.25 else None
+
+        y_lim = np.float32(self.__table_y - 0.8)
+        if float(fy.max()) >= float(y_lim):
+            keep = fy < y_lim
+            if not np.any(keep):
+                return
+            fx = fx[keep]
+            fy = fy[keep]
+            cols = cols[keep]
+            if glow_w is not None:
+                glow_w = glow_w[keep]
+
+        alpha_vis = np.float32(0.92 * min(1.0, raceme_vis + 0.15))
+        self.__splat_blend_batch(fx, fy, cols, alpha_vis, glow_w=glow_w)
+
+    def __splat_blend_batch(
+        self,
+        xs: np.ndarray,
+        ys: np.ndarray,
+        cols: np.ndarray,
+        alphas: np.ndarray | np.float32,
+        glow_w: np.ndarray | None = None,
+    ):
+        """Vectorized compact-band bilinear subpixel alpha-blending (+ optional twilight glow)."""
+        n = len(xs)
+        if n == 0:
+            return
+        w, h, hw = self.__w, self.__h, self.__hw
+
+        x0 = np.floor(xs).astype(np.intp)
+        y0 = np.floor(ys).astype(np.intp)
+        fx = xs - x0
+        fy = ys - y0
+        fx1 = np.float32(1.0) - fx
+        fy1 = np.float32(1.0) - fy
+
+        rw00 = fx1 * fy1
+        rw10 = fx * fy1
+        rw01 = fx1 * fy
+        rw11 = fx * fy
+
+        n4 = 4 * n
+        if len(self.__sp_idx) < n4:
+            self.__sp_idx = np.empty(n4, dtype=np.intp)
+            self.__sp_w = np.empty(n4, dtype=np.float64)
+            self.__sp_buf = np.empty(n4, dtype=np.float64)
+            self.__sp_gw = np.empty(n4, dtype=np.float64)
+        idx = self.__sp_idx[:n4]
+        w_arr = self.__sp_w[:n4]
+        buf = self.__sp_buf[:n4]
+
+        x_min = int(x0.min())
+        x_max = int(x0.max())
+        y_min = int(y0.min())
+        y_max = int(y0.max())
+        in_bounds = (x_min >= 0 and x_max < w - 1 and y_min >= 0 and y_max < h - 1)
+
+        if in_bounds:
+            off_row = y_min * w
+            band_len = (y_max - y_min + 2) * w
+            minlen = band_len
+            base = (y0 - y_min) * w + x0
+            idx[0:n] = base
+            idx[n:2 * n] = base + 1
+            idx[2 * n:3 * n] = base + w
+            idx[3 * n:n4] = base + (w + 1)
+            w_arr[0:n] = rw00 * alphas
+            w_arr[n:2 * n] = rw10 * alphas
+            w_arr[2 * n:3 * n] = rw01 * alphas
+            w_arr[3 * n:n4] = rw11 * alphas
+            oob00 = oob10 = oob01 = oob11 = None
+        else:
+            off_row = 0
+            band_len = hw
+            minlen = hw + 1
+            x1 = x0 + 1
+            y1 = y0 + 1
+            vx0 = (x0 >= 0) & (x0 < w)
+            vx1 = (x1 >= 0) & (x1 < w)
+            vy0 = (y0 >= 0) & (y0 < h)
+            vy1 = (y1 >= 0) & (y1 < h)
+            oob00 = vx0 & vy0
+            oob10 = vx1 & vy0
+            oob01 = vx0 & vy1
+            oob11 = vx1 & vy1
+            idx[0:n] = np.where(oob00, y0 * w + x0, hw)
+            idx[n:2 * n] = np.where(oob10, y0 * w + x1, hw)
+            idx[2 * n:3 * n] = np.where(oob01, y1 * w + x0, hw)
+            idx[3 * n:n4] = np.where(oob11, y1 * w + x1, hw)
+            w_arr[0:n] = np.where(oob00, rw00 * alphas, 0.0)
+            w_arr[n:2 * n] = np.where(oob10, rw10 * alphas, 0.0)
+            w_arr[2 * n:3 * n] = np.where(oob01, rw01 * alphas, 0.0)
+            w_arr[3 * n:n4] = np.where(oob11, rw11 * alphas, 0.0)
+
+        # Match __blend_subpixel threshold (ignore weights <= 0.01) & compute exact combined opacity
+        w_arr[w_arr <= 0.01] = 0.0
+        acc_w = np.bincount(idx, weights=w_arr, minlength=minlen)[:band_len]
+        nz = np.flatnonzero(acc_w)
+        if len(nz) == 0:
+            return
+
+        np.minimum(w_arr, 0.99999, out=buf)
+        np.negative(buf, out=buf)
+        np.log1p(buf, out=buf)
+        acc_lt = np.bincount(idx, weights=buf, minlength=minlen)[nz]
+        a_tot = 1.0 - np.exp(acc_lt)
+        inv_w = (a_tot / acc_w[nz]).astype(np.float32)
+        inv_a = (1.0 - a_tot).astype(np.float32)
+        nz_dst = nz + off_row if off_row else nz
+
+        nz_g = None
+        nz_g_dst = None
+        gw_arr = None
+        if glow_w is not None:
+            gw_arr = self.__sp_gw[:n4]
+            if in_bounds:
+                gw_arr[0:n] = rw00 * glow_w
+                gw_arr[n:2 * n] = rw10 * glow_w
+                gw_arr[2 * n:3 * n] = rw01 * glow_w
+                gw_arr[3 * n:n4] = rw11 * glow_w
+            else:
+                assert oob00 is not None and oob10 is not None and oob01 is not None and oob11 is not None
+                gw_arr[0:n] = np.where(oob00, rw00 * glow_w, 0.0)
+                gw_arr[n:2 * n] = np.where(oob10, rw10 * glow_w, 0.0)
+                gw_arr[2 * n:3 * n] = np.where(oob01, rw01 * glow_w, 0.0)
+                gw_arr[3 * n:n4] = np.where(oob11, rw11 * glow_w, 0.0)
+            acc_g = np.bincount(idx, weights=gw_arr, minlength=minlen)[:band_len]
+            nz_g = np.flatnonzero(acc_g > 0.0005)
+            if len(nz_g) == 0:
+                nz_g = None
+            else:
+                nz_g_dst = nz_g + off_row if off_row else nz_g
+
+        c2 = self.__canvas_2d
+        for ch in range(3):
+            cc = cols[:, ch]
+            buf[0:n] = cc
+            buf[n:2 * n] = cc
+            buf[2 * n:3 * n] = cc
+            buf[3 * n:n4] = cc
+            ch_val = np.bincount(idx, weights=buf * w_arr, minlength=minlen)[nz].astype(np.float32)
+            c2[nz_dst, ch] = c2[nz_dst, ch] * inv_a + ch_val * inv_w
+            if nz_g is not None and nz_g_dst is not None and gw_arr is not None:
+                c2[nz_g_dst, ch] += np.bincount(idx, weights=buf * gw_arr, minlength=minlen)[nz_g].astype(np.float32)
 
     def __render_settled_ground_overlays(self, s_pos: float):
+        mv = self.__canvas_mv
+        w = self.__w
         # Settled spring petals resting delicately on moss & table
         for sp in self.__settled_petals:
             fade = 1.0 - _smoothstep(sp['life'] * 0.65, sp['life'], sp['age'])
             if fade > 0.02:
                 r, g, b = sp['col']
                 a = 0.86 * fade
-                self.__canvas[sp['y'], sp['x'], 0] = self.__canvas[sp['y'], sp['x'], 0] * (1.0 - a) + r * a
-                self.__canvas[sp['y'], sp['x'], 1] = self.__canvas[sp['y'], sp['x'], 1] * (1.0 - a) + g * a
-                self.__canvas[sp['y'], sp['x'], 2] = self.__canvas[sp['y'], sp['x'], 2] * (1.0 - a) + b * a
+                inv = 1.0 - a
+                p = (sp['y'] * w + sp['x']) * 3
+                mv[p] = mv[p] * inv + r * a
+                mv[p + 1] = mv[p + 1] * inv + g * a
+                mv[p + 2] = mv[p + 2] * inv + b * a
 
         # Accumulated fiery autumn leaf drifts around the bonsai pot!
         for d in self.__leaf_drifts:
             a = d['alpha'] * 0.92
+            inv = 1.0 - a
             r, g, b = d['col']
-            self.__canvas[d['y'], d['x'], 0] = self.__canvas[d['y'], d['x'], 0] * (1.0 - a) + r * a
-            self.__canvas[d['y'], d['x'], 1] = self.__canvas[d['y'], d['x'], 1] * (1.0 - a) + g * a
-            self.__canvas[d['y'], d['x'], 2] = self.__canvas[d['y'], d['x'], 2] * (1.0 - a) + b * a
+            p = (d['y'] * w + d['x']) * 3
+            mv[p] = mv[p] * inv + r * a
+            mv[p + 1] = mv[p + 1] * inv + g * a
+            mv[p + 2] = mv[p + 2] * inv + b * a
 
-    def __render_snow_accumulation(self, horizon: np.ndarray, moon_vis: float):
+    def __render_snow_accumulation(self, horizon: tuple[float, float, float], moon_vis: float):
         """Render pixel-by-pixel accumulated winter snow on branches, pine pads, pot rim, and ledge!"""
-        sm = self.__snow_grid > 0.03
-        if not np.any(sm):
+        if not self.__has_snow:
             return
-        vals = self.__snow_grid[sm][:, np.newaxis]
-        # Crisp pure moonlit snow white with subtle ice-blue shadow when thin
-        snow_thin = np.array([178.0, 204.0, 238.0]) + horizon * 0.12
-        snow_thick = np.array([244.0, 249.0, 255.0]) if moon_vis > 0.35 else np.array([250.0, 236.0, 238.0])
-        snow_col = snow_thin * (1.0 - vals) + snow_thick * vals
-        alpha = np.clip(vals * 1.15, 0.0, 0.96)
-        self.__canvas[sm] = self.__canvas[sm] * (1.0 - alpha) + snow_col * alpha
+        idx = np.flatnonzero(self.__snow_grid_flat > np.float32(0.03))
+        if len(idx) == 0:
+            self.__has_snow = False
+            return
+        vals = self.__snow_grid_flat[idx][:, np.newaxis]
+        va = self.__v3_a
+        va[0] = 178.0 + horizon[0] * 0.12
+        va[1] = 204.0 + horizon[1] * 0.12
+        va[2] = 238.0 + horizon[2] * 0.12
+        snow_thick = self._SNOW_THICK_MOON_F32 if moon_vis > 0.35 else self._SNOW_THICK_DAY_F32
+        snow_col = va * (np.float32(1.0) - vals) + snow_thick * vals
+        alpha = (vals * np.float32(1.15)).clip(0.0, 0.96)
+        c2 = self.__canvas_2d
+        c2[idx] = c2[idx] * (np.float32(1.0) - alpha) + snow_col * alpha
 
     def __render_particles(self, s_pos: float):
+        add_sp = self.__add_subpixel
+        blend_sp = self.__blend_subpixel
+
         # 1. Passing summer rain shower & splashes
         if self.__raindrops:
+            ri = self.__rain_intensity if self.__rain_intensity > 0.35 else 0.35
             for dr in self.__raindrops:
-                a = min(1.0, dr['alpha'] * max(0.35, self.__rain_intensity) * 1.25)
-                self.__add_subpixel(dr['x'], dr['y'], (156.0 * a, 208.0 * a, 252.0 * a))
-                self.__add_subpixel(dr['x'] + 0.32, dr['y'] - 1.0, (118.0 * a, 168.0 * a, 224.0 * a))
-                self.__add_subpixel(dr['x'] + 0.64, dr['y'] - 2.0, (64.0 * a, 102.0 * a, 148.0 * a))
+                a = dr['alpha'] * ri * 1.25
+                if a > 1.0:
+                    a = 1.0
+                dx, dy = dr['x'], dr['y']
+                add_sp(dx, dy, 156.0 * a, 208.0 * a, 252.0 * a)
+                add_sp(dx + 0.32, dy - 1.0, 118.0 * a, 168.0 * a, 224.0 * a)
+                add_sp(dx + 0.64, dy - 2.0, 64.0 * a, 102.0 * a, 148.0 * a)
             for sp in self.__rain_splashes:
                 f = 1.0 - sp['age'] / sp['life']
-                self.__add_subpixel(sp['x'], sp['y'], (195.0 * f, 232.0 * f, 255.0 * f))
+                add_sp(sp['x'], sp['y'], 195.0 * f, 232.0 * f, 255.0 * f)
 
         # 2. Spring drifting petals
         for p in self.__petals:
             r, g, b = p['col']
-            self.__blend_subpixel(p['x'], p['y'], np.array([r, g, b]), p['alpha'])
+            blend_sp(p['x'], p['y'], r, g, b, p['alpha'])
 
         # 3. Autumn swirling leaves
         for lf in self.__autumn_leaves:
             r, g, b = lf['col']
-            self.__blend_subpixel(lf['x'], lf['y'], np.array([r, g, b]), 0.95)
+            blend_sp(lf['x'], lf['y'], r, g, b, 0.95)
 
         # 4. Summer twilight pulsing fireflies!
         if self.__mode == 'season' and 1.50 <= s_pos <= 2.10:
@@ -2329,94 +3204,155 @@ class Bonsai(Screensaver):
                     pulse = (0.5 + 0.5 * math.sin(now * ff['speed'] + ff['phase'])) ** 1.4
                     b = (0.26 + 0.74 * pulse) * ff_env
                     fx, fy = ff['x'], ff['y']
-                    # Luminous warm chartreuse-gold firefly lantern + soft radial glow!
-                    self.__add_subpixel(fx, fy, (255.0 * b, 255.0 * b, 138.0 * b))
-                    for ox, oy in ((-0.95, 0.0), (0.95, 0.0), (0.0, -0.95), (0.0, 0.95)):
-                        self.__add_subpixel(fx + ox, fy + oy, (132.0 * b, 162.0 * b, 38.0 * b))
+                    add_sp(fx, fy, 255.0 * b, 255.0 * b, 138.0 * b)
+                    hr, hg, hb = 132.0 * b, 162.0 * b, 38.0 * b
+                    add_sp(fx - 0.95, fy, hr, hg, hb)
+                    add_sp(fx + 0.95, fy, hr, hg, hb)
+                    add_sp(fx, fy - 0.95, hr, hg, hb)
+                    add_sp(fx, fy + 0.95, hr, hg, hb)
 
         # 5. Winter falling snowflakes
         for fl in self.__snowflakes:
             b = fl['bright']
-            self.__blend_subpixel(fl['x'], fl['y'], np.array([232.0 * b, 242.0 * b, 255.0 * b]), 0.88)
+            blend_sp(fl['x'], fl['y'], 232.0 * b, 242.0 * b, 255.0 * b, 0.88)
 
         # 6. Rebirth spirit motes & descending golden seed!
         for sp in self.__rebirth_sparks:
             fade = math.sin((sp['age'] / sp['life']) * math.pi)
             if fade > 0.02:
                 r, g, b = sp['col']
-                self.__add_subpixel(sp['x'], sp['y'], (r * fade, g * fade, b * fade))
+                add_sp(sp['x'], sp['y'], r * fade, g * fade, b * fade)
 
         if self.__seed is not None:
             sx_p, sy_p = self.__seed['x'], self.__seed['y']
-            # Glowing golden seed orb with warm aura & trailing stardust wake!
-            self.__add_subpixel(sx_p, sy_p, (255.0, 248.0, 196.0))
-            for ox, oy in ((-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)):
-                self.__add_subpixel(sx_p + ox, sy_p + oy, (168.0, 122.0, 42.0))
+            add_sp(sx_p, sy_p, 255.0, 248.0, 196.0)
+            add_sp(sx_p - 1.0, sy_p, 168.0, 122.0, 42.0)
+            add_sp(sx_p + 1.0, sy_p, 168.0, 122.0, 42.0)
+            add_sp(sx_p, sy_p - 1.0, 168.0, 122.0, 42.0)
+            add_sp(sx_p, sy_p + 1.0, 168.0, 122.0, 42.0)
+            t9 = self.__time * 9.0
             for k in range(1, 5):
                 tf = 1.0 - k * 0.22
-                self.__add_subpixel(
-                    sx_p + math.sin(self.__time * 9.0 + k) * 0.45,
-                    sy_p - k * 1.35,
-                    (218.0 * tf, 168.0 * tf, 68.0 * tf),
-                )
+                add_sp(sx_p + math.sin(t9 + k) * 0.45, sy_p - k * 1.35, 218.0 * tf, 168.0 * tf, 68.0 * tf)
 
         if self.__seed_burst > 0.02:
             bx = float(self.__pot_cx) - self.__sweep_dir * 0.8 * self.__sx
             by = float(self.__soil_y) - 0.8
             rad = (1.0 - self.__seed_burst) * 4.5 * self.__sx + 0.8
             b = self.__seed_burst
+            br, bg, bb = 255.0 * b, 228.0 * b, 134.0 * b
+            t2 = self.__time * 2.0
             for k in range(6):
-                ang = k * math.pi / 3.0 + self.__time * 2.0
-                self.__add_subpixel(
-                    bx + math.cos(ang) * rad,
-                    by - abs(math.sin(ang)) * rad * 0.65,
-                    (255.0 * b, 228.0 * b, 134.0 * b),
-                )
+                ang = k * (math.pi / 3.0) + t2
+                add_sp(bx + math.cos(ang) * rad, by - abs(math.sin(ang)) * rad * 0.65, br, bg, bb)
 
     # ------------------------------------------------------------------
-    # SUB-PIXEL COMPOSITING HELPERS
+    # SUB-PIXEL COMPOSITING HELPERS (FLAT MEMORYVIEW — ZERO ALLOC!)
     # ------------------------------------------------------------------
 
-    def __blend_subpixel(self, x: float, y: float, rgb: np.ndarray, alpha: float):
+    def __blend_subpixel(self, x: float, y: float, r: float, g: float, b: float, alpha: float):
         if alpha <= 0.01:
             return
         x0 = math.floor(x)
         y0 = math.floor(y)
         fx = x - x0
         fy = y - y0
-        r, g, b = float(rgb[0]), float(rgb[1]), float(rgb[2])
-        for dy, wy in ((0, 1.0 - fy), (1, fy)):
-            py = y0 + dy
-            if py < 0 or py >= self.__h:
-                continue
-            for dx, wx in ((0, 1.0 - fx), (1, fx)):
-                px = x0 + dx
-                if 0 <= px < self.__w:
-                    a = wx * wy * alpha
-                    if a > 0.01:
-                        inv = 1.0 - a
-                        self.__canvas[py, px, 0] = self.__canvas[py, px, 0] * inv + r * a
-                        self.__canvas[py, px, 1] = self.__canvas[py, px, 1] * inv + g * a
-                        self.__canvas[py, px, 2] = self.__canvas[py, px, 2] * inv + b * a
+        fx1 = 1.0 - fx
+        fy1 = 1.0 - fy
+        w = self.__w
+        h = self.__h
+        mv = self.__canvas_mv
 
-    def __add_subpixel(self, x: float, y: float, rgb: tuple[float, float, float]):
+        if 0 <= y0 < h:
+            row = y0 * w
+            wy = fy1 * alpha
+            if 0 <= x0 < w:
+                a = fx1 * wy
+                if a > 0.01:
+                    inv = 1.0 - a
+                    p = (row + x0) * 3
+                    mv[p] = mv[p] * inv + r * a
+                    mv[p + 1] = mv[p + 1] * inv + g * a
+                    mv[p + 2] = mv[p + 2] * inv + b * a
+            x1 = x0 + 1
+            if 0 <= x1 < w:
+                a = fx * wy
+                if a > 0.01:
+                    inv = 1.0 - a
+                    p = (row + x1) * 3
+                    mv[p] = mv[p] * inv + r * a
+                    mv[p + 1] = mv[p + 1] * inv + g * a
+                    mv[p + 2] = mv[p + 2] * inv + b * a
+
+        y1 = y0 + 1
+        if 0 <= y1 < h:
+            row = y1 * w
+            wy = fy * alpha
+            if 0 <= x0 < w:
+                a = fx1 * wy
+                if a > 0.01:
+                    inv = 1.0 - a
+                    p = (row + x0) * 3
+                    mv[p] = mv[p] * inv + r * a
+                    mv[p + 1] = mv[p + 1] * inv + g * a
+                    mv[p + 2] = mv[p + 2] * inv + b * a
+            x1 = x0 + 1
+            if 0 <= x1 < w:
+                a = fx * wy
+                if a > 0.01:
+                    inv = 1.0 - a
+                    p = (row + x1) * 3
+                    mv[p] = mv[p] * inv + r * a
+                    mv[p + 1] = mv[p + 1] * inv + g * a
+                    mv[p + 2] = mv[p + 2] * inv + b * a
+
+    def __add_subpixel(self, x: float, y: float, r: float, g: float, b: float):
         x0 = math.floor(x)
         y0 = math.floor(y)
         fx = x - x0
         fy = y - y0
-        r, g, b = rgb
-        for dy, wy in ((0, 1.0 - fy), (1, fy)):
-            py = y0 + dy
-            if py < 0 or py >= self.__h:
-                continue
-            for dx, wx in ((0, 1.0 - fx), (1, fx)):
-                px = x0 + dx
-                if 0 <= px < self.__w:
-                    w_val = wx * wy
-                    if w_val > 0.01:
-                        self.__canvas[py, px, 0] += r * w_val
-                        self.__canvas[py, px, 1] += g * w_val
-                        self.__canvas[py, px, 2] += b * w_val
+        fx1 = 1.0 - fx
+        fy1 = 1.0 - fy
+        w = self.__w
+        h = self.__h
+        mv = self.__canvas_mv
+
+        if 0 <= y0 < h:
+            row = y0 * w
+            if 0 <= x0 < w:
+                wv = fx1 * fy1
+                if wv > 0.01:
+                    p = (row + x0) * 3
+                    mv[p] += r * wv
+                    mv[p + 1] += g * wv
+                    mv[p + 2] += b * wv
+            x1 = x0 + 1
+            if 0 <= x1 < w:
+                wv = fx * fy1
+                if wv > 0.01:
+                    p = (row + x1) * 3
+                    mv[p] += r * wv
+                    mv[p + 1] += g * wv
+                    mv[p + 2] += b * wv
+
+        y1 = y0 + 1
+        if 0 <= y1 < h:
+            row = y1 * w
+            if 0 <= x0 < w:
+                wv = fx1 * fy
+                if wv > 0.01:
+                    p = (row + x0) * 3
+                    mv[p] += r * wv
+                    mv[p + 1] += g * wv
+                    mv[p + 2] += b * wv
+            x1 = x0 + 1
+            if 0 <= x1 < w:
+                wv = fx * fy
+                if wv > 0.01:
+                    p = (row + x1) * 3
+                    mv[p] += r * wv
+                    mv[p + 1] += g * wv
+                    mv[p + 2] += b * wv
 
     @classmethod
     def get_id(cls) -> str:
